@@ -23,7 +23,7 @@ Check out our [Documentation](https://saenopy.readthedocs.io) on how to install 
 ### Standalone
 To use saenopy without a complicated installation you can use our standalone binaries to get started right away.
 
-**Saenopy 1.0.9:** [Windows (EXE)](https://github.com/rgerum/saenopy/releases/download/v1.0.9/saenopy.exe) · [Linux](https://github.com/rgerum/saenopy/releases/download/v1.0.9/saenopy) · [macOS (ZIP)](https://github.com/rgerum/saenopy/releases/download/v1.0.9/Saenopy.app.zip)
+**Latest stable release:** [Windows (EXE)](https://github.com/rgerum/saenopy/releases/latest/download/saenopy.exe) · [Linux](https://github.com/rgerum/saenopy/releases/latest/download/saenopy) · [macOS (ZIP)](https://github.com/rgerum/saenopy/releases/latest/download/Saenopy.app.zip)
 
 [All releases](https://github.com/rgerum/saenopy/releases)
 

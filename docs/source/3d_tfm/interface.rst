@@ -32,8 +32,9 @@ different properties. It uses text in front of each number as the name of this p
 different recording positions which should all be evaluated (batch evaluation) the tick box "all" can be used. Batch
 placeholders will be denoted with * in the filename text field below.
 You have to specify which property represents the z direction ("{z}" placeholder).
-Optionally a property can be defined that represents different channels to load ("{c}" placeholder). Only the current
-channel will be used for the evaluation. The other channels are just for visualisation purpose.
+Optionally a property can be defined that represents different channels to load ("{c}" placeholder). The selected
+channel is used to measure matrix deformations. Additional channels can be used for visualisation or
+:doc:`cell segmentation <parameters_regularisation>`.
 Optionally a property indication the time point can be specified ("{t}" placeholder) if the stack is part of a time
 series.
 

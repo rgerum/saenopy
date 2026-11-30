@@ -6,6 +6,7 @@ local stiffness block (4x4x3x3) are computed in one pass over the beams, without
 """
 import numpy as np
 from numba import njit, prange
+from scipy.sparse.linalg import LinearOperator
 
 # the 10 unique (m, r) corner pairs and the 6 unique (i, l) direction pairs of the symmetric stiffness block
 _MR = np.array([(m, r) for m in range(4) for r in range(m, 4)], dtype=np.int64)
@@ -152,3 +153,19 @@ def regularization_matvec(data, indices, indptr, weight, I_diag, x):
         for i in range(row * 3, row * 3 + 3):
             y[i] += I_diag[i] * x[i]
     return y
+
+
+def regularization_operator(K, weight, data_diagonal):
+    """Apply Q + K D K using the supplied stiffness and diagonal weights."""
+    dtype = np.result_type(K.dtype, weight.dtype, data_diagonal.dtype)
+    use_blocks = K.format == "bsr" and K.blocksize == (3, 3) and dtype == np.float64
+
+    def matvec(vector):
+        # LinearOperator also passes column vectors when multiplying by a matrix.
+        vector = np.asarray(vector).reshape(-1)
+        if use_blocks and vector.dtype == np.float64:
+            return regularization_matvec(K.data, K.indices, K.indptr, weight,
+                                         data_diagonal, np.ascontiguousarray(vector))
+        return data_diagonal * vector + K @ (weight * (K @ vector))
+
+    return LinearOperator(K.shape, matvec=matvec, dtype=dtype)

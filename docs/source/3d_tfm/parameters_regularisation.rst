@@ -12,6 +12,8 @@ the measurement noise from measuring the displacement field.
 A **high alpha** value makes the regularisation procedure focus more on obtaining small
 forces then to match the measured deformation field well. This can lead to a weak force field.
 
+In the GUI, alpha is normalised for mesh size in both Classic and Surface modes.
+
 .. figure:: images/parameters/different_alphas.png
 
 step size
@@ -27,8 +29,8 @@ iteration earlier.
 
 rel. conv. crit.
 ----------------
-The relative convergence criterion. If the standard deviation of the energy of the last 6 iterations divided my the mean
-does not exceed this value, the fitting procedure is considered converged and iterations are stopped.
+Stops fitting when the relative standard deviations of the displacement error and weighted force penalty
+over the last 15 updates both fall below this value.
 
 prev_t_as_start
 ---------------
@@ -36,4 +38,14 @@ Optional for time lapse series: If enabled, the deformation field of the previou
 for the force reconstruction of the following time step. This can be useful for force reconstruction of spheroids and organoids
 that gradually increase their force over time. Here the option can speed up the convergence process by a factor of 5-50.
 
+Surface regularisation
+----------------------
+Uses a segmented cell stain to regularise forces at the cell surface and suppress forces in the surrounding matrix.
+Select the cell channel and check **preview segmentation** before calculating forces.
+Threshold method, factor and smoothing adjust the segmentation; dilation expands the selected surface nodes.
 
+Additional surface images
+~~~~~~~~~~~~~~~~~~~~~~~~~
+Use **Add local images…** in the cell-channel menu to load a separate 3D stack or a matching time series.
+One stack can also be used for all time points. For a different zoom, uncheck **Use original voxel size**
+and enter the new sizes; image centres must match.

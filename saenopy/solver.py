@@ -11,7 +11,7 @@ from typing import Union, TypedDict, Tuple
 from saenopy.build_beams import build_beams
 from saenopy.materials import Material, SemiAffineFiberMaterial
 from saenopy.conjugate_gradient import cg
-from saenopy.solver_kernels import compute_s_bar, compute_f_and_K, bsr3_matvec, regularization_matvec
+from saenopy.solver_kernels import compute_s_bar, compute_f_and_K, bsr3_matvec, regularization_operator
 from saenopy.mesh import Mesh, check_tetrahedra_scalar_field, check_node_scalar_field, \
     check_node_vector_field
 from saenopy.saveable import Saveable
@@ -27,18 +27,9 @@ class _StiffnessOperator:
         return bsr3_matvec(self.K.data, self.K.indices, self.K.indptr, np.ascontiguousarray(x, dtype=np.float64))
 
 
-class _RegularizationOperator:
-    """ The matrix A = diag(I) + K * diag(W) * K of the regularisation, applied without assembling K * W * K """
-    def __init__(self, K: ssp.bsr_matrix, weight: np.ndarray, I_diag: np.ndarray):
-        self.K = K
-        self.weight = weight
-        self.I_diag = I_diag
-        self.shape = K.shape
-
-    def __matmul__(self, x: np.ndarray) -> np.ndarray:
-        return regularization_matvec(self.K.data, self.K.indices, self.K.indptr, self.weight, self.I_diag,
-                                     np.ascontiguousarray(x, dtype=np.float64))
-
+# Fixed inner CG budget: twice the original mesh-dependent iteration cap.
+# The existing residual tolerance can stop CG earlier.
+_REGULARIZATION_CG_FACTOR = 2
 
 class Field:
     def __init__(self, validators, default):
@@ -170,6 +161,7 @@ class Solver(Saveable):
             The coordinates of the vertices. Dimensions Nx3
         """
         self.mesh.set_nodes(data)
+        self.mesh.connections_valid = False
 
         # schedule to recalculate the shape tensors
         self.mesh.Phi_valid = False
@@ -280,7 +272,7 @@ class Solver(Saveable):
         self.mesh.Phi_valid = False
 
         # schedule to recalculate the connections
-        self.connections_valid = False
+        self.mesh.connections_valid = False
 
     def set_material_model(self, material: Material, generate_lookup=True):
         """
@@ -308,6 +300,9 @@ class Solver(Saveable):
         """
         if isinstance(beams, int):
             beams = build_beams(beams)
+        beams = np.asarray(beams)
+        if beams.ndim != 2 or beams.shape[1] != 3 or len(beams) == 0:
+            raise ValueError("Expected a non-empty array of beam directions with shape (N, 3).")
         self.s = beams
         self.N_b = beams.shape[0]
 
@@ -341,6 +336,7 @@ class Solver(Saveable):
         self._K_slot = (slot[:, :, :, None, None] * 9 + np.arange(9).reshape(3, 3)).ravel()
 
         # remember that for the current configuration the connections have been calculated
+        self._connection_movable = self.mesh.movable.copy()
         self.mesh.connections_valid = True
 
     def _compute_phi(self):
@@ -411,6 +407,13 @@ class Solver(Saveable):
             compute_s_bar(displacements, tetrahedra, Phi, beams, t0, t1, s_bar, s_norm)
 
             epsilon_b, epsbar_b, epsbarbar_b = self.material_model_look_up(s_norm[:n] - 1)
+            # Custom derivatives may be scalar or use a dtype unsupported by Numba.
+            epsbar_b = np.asarray(epsbar_b, dtype=np.float64)
+            epsbarbar_b = np.asarray(epsbarbar_b, dtype=np.float64)
+            shape = (n, self.N_b)
+            if epsbar_b.shape != shape or epsbarbar_b.shape != shape:
+                epsbar_b = np.broadcast_to(epsbar_b, shape)
+                epsbarbar_b = np.broadcast_to(epsbarbar_b, shape)
 
             self._update_energy(epsilon_b, slice(t0, t1))
             compute_f_and_K(Phi, beams, t0, t1, s_bar, s_norm, epsbar_b, epsbarbar_b, self._V_over_Nb, f_glo, K_glo)
@@ -505,7 +508,8 @@ class Solver(Saveable):
             self._compute_phi()
 
         # if the connections are not valid, calculate them
-        if self.mesh.connections_valid is False:
+        if not self.mesh.connections_valid or not np.array_equal(
+                getattr(self, "_connection_movable", None), self.mesh.movable):
             self._compute_connections()
 
     def solve_boundarycondition(self, step_size: float = 0.066, max_iterations: int = 300, i_min: int = 12, rel_conv_crit: float = 0.01, relrecname: str = None, verbose: bool = False, callback: callable = None):
@@ -627,15 +631,15 @@ class Solver(Saveable):
         displacement = np.asarray(displacement)
         assert displacement.shape == (self.mesh.number_nodes, 3)
         self.mesh.displacements_target = displacement
-        # only use displacements that are not nan
-        self.mesh.displacements_target_mask = np.any(~np.isnan(displacement), axis=1)
+        # All three components must be finite for a valid vector target.
+        self.mesh.displacements_target_mask = np.all(np.isfinite(displacement), axis=1)
         # regularisation mask
         if reg_mask is not None:
             assert reg_mask.shape == (self.mesh.number_nodes,), f"reg_mask should have the shape {(self.mesh.number_nodes,)} but has {reg_mask.shape}."
             assert reg_mask.dtype == bool, f"reg_mask should have the type bool but has {reg_mask.dtype}."
             self.mesh.regularisation_mask = reg_mask
         else:
-            self.mesh.regularisation_mask = np.ones_like(displacement[:, 0]).astype(np.bool)
+            self.mesh.regularisation_mask = np.ones_like(displacement[:, 0], dtype=bool)
 
     def _update_local_regularization_weigth(self, method: str):
 
@@ -680,8 +684,8 @@ class Solver(Saveable):
         self.localweight[index & self.mesh.movable] = 1e-10
 
         if self.mesh.cell_boundary_mask is not None:
-            self.localweight[:] = 0.03*100
-            self.localweight[self.mesh.cell_boundary_mask] = 0.003*0.001
+            self.localweight[:] = 0.03 * 100
+            self.localweight[self.mesh.cell_boundary_mask] = 0.003 * 0.001
 
         self.localweight[~self.mesh.regularisation_mask] = 0
 
@@ -694,9 +698,10 @@ class Solver(Saveable):
     def _compute_regularization_a_and_b(self, alpha: float):
         # A = I + K * W * K with W = diag(alpha * localweight), applied matrix-free (K * W * K is much denser than K)
         weight = np.repeat(self.localweight * alpha, 3)
-        self.A = _RegularizationOperator(self.K_glo, weight, self._I_diag)
+        data_diagonal = np.repeat(self.mesh.displacements_target_mask, 3).astype(np.float64)
+        self.A = regularization_operator(self.K_glo, weight, data_diagonal)
 
-        self.b = (_StiffnessOperator(self.K_glo) @ (weight * self.mesh.forces.ravel())).reshape(self.mesh.forces.shape)
+        self.b = (self.K_glo @ (weight * self.mesh.forces.ravel())).reshape(self.mesh.forces.shape)
 
         index = self.mesh.movable & self.mesh.displacements_target_mask
         self.b[index] += self.mesh.displacements_target[index] - self.mesh.displacements[index]
@@ -727,29 +732,33 @@ class Solver(Saveable):
         if relrecname is not None:
             np.savetxt(relrecname, relrec)
 
-    def solve_regularized(self, step_size: float = 0.33, solver_precision: float = 1e-18, max_iterations: int = 1000,
+    def solve_regularized(self, step_size: float = 0.2, solver_precision: float = 1e-18, max_iterations: int = 300,
                           i_min: int = 12, rel_conv_crit: float = 0.01, alpha: float = 1e10, method: str = "huber",
-                          conv_window: int = 100, relrecname: str = None, verbose: bool = False, callback: callable = None, cancel_signal= None):
+                          relrecname: str = None, verbose: bool = False, callback: callable = None, cancel_signal= None):
         """
         Fit the provided displacements. Displacements can be provided with
         :py:meth:`~.Solver.setTargetDisplacements`.
 
+        The inner CG iteration cap is fixed at twice the original mesh-dependent
+        limit. CG stops earlier if its residual tolerance is reached.
+
         Parameters
         ----------
         step_size : float, optional
-             How much of the displacement of each conjugate gradient step to apply. Default 0.33
+             How much of the displacement of each conjugate gradient step to apply. Default 0.2
         solver_precision : float, optional
-            The tolerance for the conjugate gradient step. Will be multiplied by the number of nodes. Default 1e-18.
+            Squared relative CG tolerance, multiplied by the number of nodes.
+            The relative residual target is sqrt(N * solver_precision). Default 1e-18.
         max_iterations : int, optional
-            The maximal number of iterations for the regularisation. Default 1000
+            The maximal number of iterations for the regularisation. Default 300
         i_min : int, optional
-            The minimal number of iterations for the relaxation. Default is 12.
+            The minimal number of iterations for the relaxation. Minimum value is 6. Default is 12.
         rel_conv_crit :  float, optional
-            If the target function L decreased by less than this fraction over the last conv_window iterations, finish
-            the iteration. Default 0.01
-        conv_window : int, optional
-            The number of iterations over which the decrease of L is compared to rel_conv_crit. The window needs to be
-            long, as L can stall for a few iterations when the robust weights change. Default 100
+            Stop when the data error and weighted force penalty each have a relative
+            standard deviation below this threshold over 15 values, without extra
+            checks. Default 0.01; nonpositive values disable this stop. An identically
+            zero term is stable; alpha=0 checks only the data error. This practical
+            objective plateau does not certify inner or full force-field convergence.
         alpha :  float, optional
             The regularisation parameter. How much to weight the suppression of forces against the fitting of the measured
             displacement. Default 3e9
@@ -766,20 +775,28 @@ class Solver(Saveable):
         callback : callable, optional
             A function to call after each iteration (e.g. for a live plot of the convergence)
         """
+        if not np.isfinite(solver_precision) or solver_precision <= 0:
+            raise ValueError("solver_precision must be finite and positive")
+        # A failed refit must not retain the previous run's completion record.
+        self.regularisation_results = None
+        started = time.monotonic()
         self.regularisation_parameters = {
             "step_size": step_size,
             "solver_precision": solver_precision,
             "max_iterations": max_iterations,
             "rel_conv_crit": rel_conv_crit,
-            "conv_window": conv_window,
             "alpha": alpha,
             "method": method,
+            # Recorded provenance, not a configurable solve parameter.
+            "cg_maxiter_factor": _REGULARIZATION_CG_FACTOR,
         }
+        self._regularization_cancel_signal = cancel_signal
+        self._cg_diagnostics = []
+        self.last_cg_info = None
+        self._cg_warned = False
 
         # set the verbosity level
         self.verbose = verbose
-
-        self._I_diag = np.repeat(self.mesh.displacements_target_mask, 3).astype(np.float64)
 
         # check if everything is prepared
         self._check_relax_ready()
@@ -794,6 +811,8 @@ class Solver(Saveable):
         self._update_glo_f_and_k()
 
         # log and store values (if a target file was provided)
+        if hasattr(self, "physical_data_weights"):
+            self._update_local_regularization_weigth(method)
         relrec = []
         self.relrec = relrec
         if callback is not None:
@@ -802,19 +821,27 @@ class Solver(Saveable):
 
         if self.verbose:
             print("check before relax !")
+        convergence_window = 15
+        convergence_patience = 1
+        stable_iterations = 0
+        stop_reason = "max_iterations"
         # start the iteration
         for i in range(int(max_iterations)):
+            if cancel_signal is not None and getattr(cancel_signal, "cancel", False):
+                stop_reason = "cancelled"
+                break
             # compute the weight matrix
-            if method != "normal":
-                # the robust weights are computed from the forces of the previous solution. In the first iteration
-                # there is no solution yet (the forces are only rounding noise), so start with uniform weights.
-                self._update_local_regularization_weigth(method if i > 0 else "uniform")
+            if method != "normal" or hasattr(self, "physical_data_weights"):
+                self._update_local_regularization_weigth(method)
 
             # compute A and b for the linear equation that solves the regularisation problem
             self._compute_regularization_a_and_b(alpha)
 
             # get and apply the displacements that solve the regularisation term
             uu = self._solve_regularization_cg(step_size, solver_precision)
+            if self.last_cg_info is not None and self.last_cg_info.get("reason") == "cancelled":
+                stop_reason = "cancelled"
+                break  # Keep the last accepted field; no partial CG step.
 
             # update the forces on each tetrahedron and the global stiffness tensor
             self._update_glo_f_and_k()
@@ -828,37 +855,68 @@ class Solver(Saveable):
             if callback is not None:
                 callback(self, relrec, i, max_iterations)
 
-            # stop when the target function L did not decrease by more than rel_conv_crit over the last conv_window
-            # iterations (relrec[0] is the state before the first iteration)
-            if i + 1 >= max(i_min, conv_window):
-                L_now = relrec[-1][0]
-                L_before = relrec[-1 - conv_window][0]
-                if (L_before - L_now) / L_now < rel_conv_crit:
-                    # L stalled. If it clearly increased over the whole window, the iteration diverges (e.g.
-                    # step_size too large); small fluctuations of L on the final plateau are not divergence.
-                    if (L_now - L_before) / L_before > rel_conv_crit:
-                        print(f"WARNING: the regularisation diverged, L increased from {L_before:.4e} to {L_now:.4e} "
-                              f"over the last {conv_window} iterations. Try a smaller step_size.", file=sys.stderr)
+            if cancel_signal is not None and getattr(cancel_signal, "cancel", False):
+                # Finalize the same force/border split even for a cancelled fit.
+                stop_reason = "cancelled"
+                break
+
+            # A flat data error alone can hide a changing force penalty.
+            # Keep the historical coefficient of variation, but confirm both terms.
+            if i > i_min and len(relrec) > convergence_window and rel_conv_crit > 0:
+                last_terms = np.asarray(relrec[-convergence_window:])[:, 1:2 if alpha == 0 else 3]
+                means = np.mean(last_terms, axis=0)
+                stds = np.std(last_terms, axis=0)
+                stable = (np.isfinite(last_terms).all() and (last_terms >= 0).all()
+                          and np.all((stds < rel_conv_crit * means) | (means == 0)))
+                stable_iterations = stable_iterations + 1 if stable else 0
+                if stable_iterations >= convergence_patience:
+                    stop_reason = "objective_plateau"
                     break
 
-            if cancel_signal is not None and getattr(cancel_signal, "cancel", False):
-                self.regularisation_results = relrec
-                return relrec
-
         self.regularisation_results = np.asarray(relrec)
+        # Plain lists remain JSON-compatible for sweep provenance and are saved
+        # with existing solver metadata; no new required file-format fields.
+        self.regularisation_parameters.update(
+            cancelled=stop_reason == "cancelled",
+            stop_reason=stop_reason,
+            elapsed_seconds=float(time.monotonic() - started),
+            convergence_window=convergence_window,
+            convergence_patience=convergence_patience,
+            objective_plateau_reached=stable_iterations >= convergence_patience,
+            cg_iterations=[info["iterations"] for info in self._cg_diagnostics],
+            cg_relative_residuals=[info["relative_residual"] for info in self._cg_diagnostics],
+            cg_converged=[info["converged"] for info in self._cg_diagnostics],
+            cg_relative_tolerance=float(np.sqrt(self.mesh.number_nodes * solver_precision)),
+            cg_unconverged_steps=sum(not info["converged"] for info in self._cg_diagnostics))
         self.mesh.forces_border = self.mesh.forces.copy()
         self.mesh.forces_border[self.mesh.regularisation_mask] = 0
         self.mesh.forces[~self.mesh.regularisation_mask] = 0
         return relrec
 
-    def _solve_regularization_cg(self, step_size: float = 0.33, solver_precision: float = 1e-18):
+    def _solve_regularization_cg(self, step_size: float = 0.2, solver_precision: float = 1e-18):
         """
         Solve the displacements from the current stiffness tensor using conjugate gradient.
         """
 
-        # solve the conjugate gradient which solves the equation A x = b for x
-        # where A is (I - KAK) (K: stiffness matrix, A: weight matrix) and b is (u_meas - u - KAf)
-        uu = cg(self.A, self.b.flatten(), maxiter=25*int(pow(self.mesh.number_nodes, 0.33333) + 0.5), tol=self.mesh.number_nodes * solver_precision).reshape((self.mesh.number_nodes, 3))
+        # Solve A*du=b, A=I+K*D*K, with twice the original inner iteration cap.
+        base_limit = 25 * int(pow(self.mesh.number_nodes, 0.33333) + 0.5)
+        uu, info = cg(self.A, self.b.flatten(), maxiter=base_limit * _REGULARIZATION_CG_FACTOR,
+                      tol=self.mesh.number_nodes * solver_precision, return_info=True,
+                      cancel_signal=getattr(self, "_regularization_cancel_signal", None))
+        self.last_cg_info = info
+        self._cg_diagnostics.append(info)
+        if info["reason"] == "cancelled":
+            return 0.0  # Do not apply a partially solved step after cancellation.
+        if not info["converged"] and not self._cg_warned:
+            import warnings
+            warnings.warn(
+                f"Inner CG reached its cap ({info['maxiter']} iterations): relative residual "
+                f"{info['relative_residual']:.3g}, target {info['relative_tolerance']:.3g}. "
+                "Continuing with an approximate step; an objective-plateau stop does not "
+                "certify inner convergence. Inspect saved CG diagnostics.",
+                RuntimeWarning, stacklevel=2)
+            self._cg_warned = True
+        uu = uu.reshape((self.mesh.number_nodes, 3))
 
         # add the new displacements to the stored displacements
         self.mesh.displacements += uu * step_size
@@ -933,7 +991,7 @@ class Solver(Saveable):
 
         if mode.lower() == "deformation_target":
             # mode to calculate from PIV data directly
-            U = self.mesh.displacements_target
+            U = self.mesh.displacements_target.copy()
             # remove nanas from 3D PIV here to be able to do the calculations
             U[np.isnan(U)] = 0
 
@@ -1165,9 +1223,62 @@ def get_cell_boundary(result, channel=1, thershold=20, smooth=2, element_size=14
 
 
 from saenopy.get_deformations import PivMesh
-def interpolate_mesh(mesh: PivMesh, xpos2: np.ndarray, params: dict) -> Solver:
+def _sample_custom_mask(nodes, custom_mask, voxel_size):
+    """Sample a centered YX exclusion image at solver nodes (YXZ metres)."""
+    from saenopy.stack import Stack
+
+    if isinstance(custom_mask, Stack):
+        if len(custom_mask.channels) != 1:
+            raise ValueError("A custom mask Stack must have exactly one channel.")
+        if voxel_size is None:
+            voxel_size = custom_mask.voxel_size
+        custom_mask = custom_mask[:, :, 0, :, 0]
+    mask = np.asarray(custom_mask)
+    if mask.ndim == 3 and mask.shape[2] == 1:
+        mask = mask[:, :, 0]
+    if mask.ndim != 2 or not all(mask.shape):
+        raise ValueError("Custom mask must be a nonempty 2D YX image (one Z plane).")
+    if mask.dtype.kind not in "buif" or not np.all(np.isfinite(mask)):
+        raise ValueError("Custom mask pixels must be finite numeric or boolean values.")
+    try:
+        voxel_size = np.asarray(voxel_size, dtype=float)
+    except (ValueError, TypeError) as exc:
+        raise ValueError("Mask voxel size must contain three positive finite XYZ values in micrometres.") from exc
+    if voxel_size.shape != (3,) or not np.all(np.isfinite(voxel_size)) or np.any(voxel_size <= 0):
+        raise ValueError("Mask voxel size must contain three positive finite XYZ values in micrometres.")
+
+    # Exclude the complete Z column at each nonzero mask pixel.
+    coordinates = np.asarray(nodes)[:, :2] / (voxel_size[[1, 0]] * 1e-6)
+    coordinates += (np.asarray(mask.shape) - 1) / 2
+    indices = np.floor(coordinates + 0.5).astype(np.intp)
+    inside = np.all((indices >= 0) & (indices < mask.shape), axis=1)
+    excluded = np.zeros(len(nodes), dtype=bool)
+    excluded[inside] = mask[tuple(indices[inside].T)] != 0
+    return excluded
+
+
+def interpolate_mesh(mesh: PivMesh, xpos2: np.ndarray, params: dict, *,
+                     ignore_mask_2d=None, mask_voxel_size=None, custom_mask=None) -> Solver:
+    """Interpolate PIV displacements and optionally exclude image-mask targets.
+
+    ``ignore_mask_2d`` is a 2D YX image array or a single-channel, one-plane
+    :class:`Stack` (a YX1 array is also accepted).
+    Use :func:`saenopy.load_2d_deformation_masks` to load masks from image files.
+    Nonzero pixels exclude target vectors after interpolation through all
+    Z planes. ``mask_voxel_size`` gives XYZ pixel sizes
+    in micrometres and is required for arrays; a Stack supplies its own sizes.
+    The image and PIV field share their center. Nearest-pixel sampling preserves
+    the binary mask; targets outside its image extent remain unchanged.
+    PIV measurements and the force regularization mask are left unchanged.
+    ``custom_mask`` is retained as an alias; supply only one mask argument.
+    """
     import saenopy
     from saenopy.multigrid_helper import get_scaled_mesh, get_nodes_with_one_face
+
+    if custom_mask is not None:
+        if ignore_mask_2d is not None:
+            raise ValueError("Supply only ignore_mask_2d; custom_mask is its compatibility alias.")
+        ignore_mask_2d = custom_mask
 
     x, y, z = (mesh.nodes.max(axis=0) - mesh.nodes.min(axis=0)) * 1e6
     if params["mesh_size"] == "piv":
@@ -1185,7 +1296,26 @@ def interpolate_mesh(mesh: PivMesh, xpos2: np.ndarray, params: dict) -> Solver:
                                                              [0, 0, 0], params.get("thinning_factor", 0))
 
     R = (mesh.nodes - np.min(mesh.nodes, axis=0)) - (np.max(mesh.nodes, axis=0) - np.min(mesh.nodes, axis=0)) / 2
-    U_target = saenopy.get_deformations.interpolate_different_mesh(R, xpos2, points)
+    # Filter a copy on the original PIV grid after reference correction. Keep the
+    # stored measurements intact so a later threshold change starts from raw data.
+    source = xpos2
+    filter_enabled = params.get("outlier_filter", False)
+    if filter_enabled:
+        from saenopy import deformation_filter as df
+        source, outlier = df.filter_target_outliers(
+            R, source,
+            thresh=float(params.get("outlier_thresh", df.DEFAULT_OUTLIER_THRESH)),
+            min_mult=float(params.get("outlier_min_mult", df.DEFAULT_OUTLIER_MIN_MULT)),
+            min_abs_um=float(params.get("outlier_min_abs_um", df.DEFAULT_OUTLIER_MIN_ABS_UM)),
+            eps_um=float(params.get("outlier_eps_um", 0.3)),
+            componentwise=True,
+            verbose=True)
+        print(f"  [outlier filter] removed {int(outlier.sum())} PIV vectors before interpolation")
+
+    # Retain Saenopy's existing linear interpolation with nearest fallback.
+    U_target = saenopy.get_deformations.interpolate_different_mesh(R, source, points)
+    if ignore_mask_2d is not None:
+        U_target[_sample_custom_mask(points, ignore_mask_2d, mask_voxel_size)] = np.nan
 
     border_idx = get_nodes_with_one_face(cells)
     inside_mask = np.ones(points.shape[0], dtype=bool)
