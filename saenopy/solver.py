@@ -407,9 +407,11 @@ class Solver(Saveable):
             compute_s_bar(displacements, tetrahedra, Phi, beams, t0, t1, s_bar, s_norm)
 
             epsilon_b, epsbar_b, epsbarbar_b = self.material_model_look_up(s_norm[:n] - 1)
-            # Custom materials may return a constant or a per-beam derivative.
+            # Custom derivatives may be scalar or use a dtype unsupported by Numba.
+            epsbar_b = np.asarray(epsbar_b, dtype=np.float64)
+            epsbarbar_b = np.asarray(epsbarbar_b, dtype=np.float64)
             shape = (n, self.N_b)
-            if np.shape(epsbar_b) != shape or np.shape(epsbarbar_b) != shape:
+            if epsbar_b.shape != shape or epsbarbar_b.shape != shape:
                 epsbar_b = np.broadcast_to(epsbar_b, shape)
                 epsbarbar_b = np.broadcast_to(epsbarbar_b, shape)
 

@@ -70,10 +70,14 @@ def test_set_beams_rejects_invalid_directions(shape):
         Solver().set_beams(np.empty(shape))
 
 
-def test_material_with_constant_stiffness():
+@pytest.mark.parametrize("derivatives", [
+    pytest.param(lambda s: (s, 1.0), id="scalar"),
+    pytest.param(lambda s: (s.astype(np.float16), np.ones_like(s, dtype=np.float16)), id="float16"),
+])
+def test_material_with_constant_stiffness(derivatives):
     class LinearMaterial(Material):
         def generate_look_up_table(self):
-            return lambda strain: (0.5 * strain ** 2, strain, 1.0)
+            return lambda strain: (0.5 * strain ** 2, *derivatives(strain))
 
     solver = make_solver(False)
     solver.set_material_model(LinearMaterial())
