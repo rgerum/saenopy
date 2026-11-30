@@ -12,7 +12,8 @@ def cg(A: np.ndarray, b: np.ndarray, maxiter: int = 1000, tol: float = 0.00001,
         raise ValueError("CG requires a positive finite tolerance and positive integer maxiter")
     maxiter = int(maxiter)
     def norm(x):
-        return np.inner(x.flatten(), x.flatten())
+        x = x.ravel()
+        return np.dot(x, x)
 
     # calculate the total force "amplitude"
     normb = norm(b)
@@ -47,7 +48,7 @@ def cg(A: np.ndarray, b: np.ndarray, maxiter: int = 1000, tol: float = 0.00001,
             return finish(i - 1, "cancelled")
         Ap = A @ p
 
-        curvature = np.sum(p * Ap)
+        curvature = np.dot(p.ravel(), Ap.ravel())
         if not np.isfinite(curvature) or curvature == 0:
             raise FloatingPointError("CG breakdown: zero or nonfinite search-direction curvature")
         alpha = resid / curvature

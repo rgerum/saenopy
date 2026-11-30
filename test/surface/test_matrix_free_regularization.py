@@ -47,7 +47,8 @@ def _explicit_system(solver, alpha, *, exclude_fixed_forces=False):
 
 @pytest.mark.parametrize("mode", ["classic", "surface"])
 @pytest.mark.parametrize("nonsymmetric", [False, True])
-def test_native_operator_and_rhs_with_missing_and_fixed_targets(mode, nonsymmetric):
+@pytest.mark.parametrize("block_sparse", [False, True])
+def test_native_operator_and_rhs_with_missing_and_fixed_targets(mode, nonsymmetric, block_sparse):
     solver, _ = _solver(mode, missing_target=True)
     rng = np.random.default_rng(7)
     matrix = rng.normal(size=(12, 12))
@@ -55,6 +56,8 @@ def test_native_operator_and_rhs_with_missing_and_fixed_targets(mode, nonsymmetr
     if nonsymmetric:
         matrix[0, 2] += 1  # Detect an unintended transpose of native K.
     solver.K_glo = sparse.csr_matrix(matrix)
+    if block_sparse:
+        solver.K_glo = solver.K_glo.tobsr(blocksize=(3, 3))
     solver.localweight = np.ones(4)
     solver.mesh.forces[:] = rng.normal(size=(4, 3)) * 1e-9
     solver._update_local_regularization_weigth("huber")
@@ -66,11 +69,11 @@ def test_native_operator_and_rhs_with_missing_and_fixed_targets(mode, nonsymmetr
     assert isinstance(solver.A, LinearOperator)
     assert solver.KAK is None
     assert solver.K_glo is K
-    np.testing.assert_array_equal(solver.b, expected_b)
+    np.testing.assert_allclose(solver.b, expected_b, rtol=1e-13, atol=1e-25)
     np.testing.assert_array_equal(solver.mesh.forces, forces)
     assert np.isfinite(solver.b).all()
-    for _ in range(4):
-        vector = rng.normal(size=12)
+    for vector in (rng.normal(size=24)[::2], rng.normal(size=12).astype(np.float32),
+                   rng.normal(size=12) + 1j * rng.normal(size=12)):
         np.testing.assert_allclose(solver.A @ vector, expected_A @ vector,
                                    rtol=1e-12, atol=1e-12)
         np.testing.assert_allclose(solver.A @ vector[:, None],
@@ -186,7 +189,7 @@ def test_fixed_reactions_are_not_penalized_and_border_forces_are_preserved(mode,
     if fixed_inside:
         assert np.linalg.norm(b - previous_b) > 1e-16
     else:
-        np.testing.assert_array_equal(b, previous_b)
+        np.testing.assert_allclose(b, previous_b, rtol=1e-13, atol=1e-25)
 
     records = []
     solver._record_regularization_status(records, alpha)
@@ -213,7 +216,7 @@ def test_fixed_reactions_are_not_penalized_and_border_forces_are_preserved(mode,
         assert np.linalg.norm(solver.mesh.forces_border[-1]) > 0
 
 
-def test_reconfigure_and_reset_restore_legacy_matrix_assembly():
+def test_reconfigure_and_reset_restore_legacy_equation():
     solver, _ = _solver("surface")
     solver.K_glo = sparse.eye(12, format="csr")
     solver.localweight = np.ones(4)
@@ -225,5 +228,6 @@ def test_reconfigure_and_reset_restore_legacy_matrix_assembly():
     pr.reset_solver(solver)
     assert "_compute_regularization_a_and_b" not in solver.__dict__
     solver._compute_regularization_a_and_b(1.)
-    assert sparse.issparse(solver.A)
-    assert sparse.issparse(solver.KAK)
+    vector = np.arange(12, dtype=float)
+    # Identity stiffness, unit force weights, unit alpha and all targets observed.
+    np.testing.assert_allclose(solver.A @ vector, 2 * vector)

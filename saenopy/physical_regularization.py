@@ -28,9 +28,9 @@ from types import MethodType
 
 import numpy as np
 import scipy.sparse as ssp
-from scipy.sparse.linalg import LinearOperator
 from scipy.spatial import cKDTree
 
+from saenopy.solver_kernels import regularization_operator
 
 DEFAULT_SCALING_EXPONENT = 5.0
 DEFAULT_REFERENCE_ELEMENT_SIZE_UM = 14.0
@@ -396,23 +396,15 @@ def _install_weighted_objective(solver, data_weights: np.ndarray, update_functio
         # Match record_status: prescribed-node reactions are physical forces,
         # but are not part of the regularized force penalty.
         coefficient = np.repeat(self.localweight * alpha * self.mesh.movable, 3)
-        KA = self.K_glo.multiply(coefficient[None, :])
         target = self.mesh.displacements_target_mask & self.mesh.movable
         q = data_weights * target
         qflat = np.repeat(q, 3)
         self.I = ssp.diags(qflat, format="csr")
         # Same native Q + K D K, without assembling the larger product K D K.
         # Freeze the operands so later mechanics/weight updates cannot change A.
-        K = self.K_glo.copy()
-
-        def multiply(vector):
-            # LinearOperator also accepts column vectors; avoid n-by-n broadcasting.
-            vector = np.asarray(vector).reshape(-1)
-            return qflat * vector + K @ (coefficient * (K @ vector))
-
-        self.A = LinearOperator(K.shape, matvec=multiply, dtype=float)
+        self.A = regularization_operator(self.K_glo.copy(), coefficient, qflat)
         self.KAK = None
-        self.b = (KA @ self.mesh.forces.ravel()).reshape(self.mesh.forces.shape)
+        self.b = (self.K_glo @ (coefficient * self.mesh.forces.ravel())).reshape(self.mesh.forces.shape)
         residual = self.mesh.displacements_target - self.mesh.displacements
         residual[~target] = 0.0
         self.b += q[:, None] * residual

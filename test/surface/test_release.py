@@ -354,8 +354,14 @@ def test_original_classic_matches_supplied_upstream(step_size, monkeypatch):
     fit_result(fork_result, parameters=dict(common, surface=False, physical_normalization=False,
                                            prev_t_as_start=False))
     assert fork_result.solvers[0].regularisation_parameters["method"] == "huber"
-    for name in ("displacements", "forces", "forces_border", "regularisation_mask"):
-        np.testing.assert_allclose(getattr(fork_result.solvers[0].mesh, name), getattr(original.mesh, name), rtol=1e-12, atol=1e-25)
+    fitted = fork_result.solvers[0].mesh
+    np.testing.assert_array_equal(fitted.regularisation_mask, original.mesh.regularisation_mask)
+    for name in ("displacements", "forces", "forces_border"):
+        reference = getattr(original.mesh, name)
+        # Block assembly and matrix-free CG sum the same contributions in a different order.
+        # Measure absolute roundoff against the scale of each physical field.
+        np.testing.assert_allclose(getattr(fitted, name), reference, rtol=0,
+                                   atol=max(1e-25, 1e-12 * np.abs(reference).max()))
     np.testing.assert_allclose(fork_result.solvers[0].regularisation_results,
                                original.regularisation_results, rtol=1e-12, atol=1e-25)
 
