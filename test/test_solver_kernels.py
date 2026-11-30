@@ -1,8 +1,9 @@
 import numpy as np
+import pytest
 import scipy.sparse as ssp
 
 from saenopy import Solver
-from saenopy.materials import SemiAffineFiberMaterial
+from saenopy.materials import Material, SemiAffineFiberMaterial
 from saenopy.multigrid_helper import create_box_mesh
 
 
@@ -61,6 +62,25 @@ def test_f_and_K_match_reference():
         np.testing.assert_allclose(M.mesh.forces, forces, rtol=0, atol=1e-12 * np.abs(forces).max())
         assert abs(M.mesh.strain_energy - energy) <= 1e-12 * abs(energy)
         assert abs(M.K_glo - K_glo).max() <= 1e-12 * abs(K_glo).max()
+
+
+@pytest.mark.parametrize("shape", [(0, 3), (2, 2), (2, 4)])
+def test_set_beams_rejects_invalid_directions(shape):
+    with pytest.raises(ValueError, match="beam directions"):
+        Solver().set_beams(np.empty(shape))
+
+
+def test_material_with_constant_stiffness():
+    class LinearMaterial(Material):
+        def generate_look_up_table(self):
+            return lambda strain: (0.5 * strain ** 2, strain, 1.0)
+
+    solver = make_solver(False)
+    solver.set_material_model(LinearMaterial())
+    solver._update_glo_f_and_k()
+    forces, stiffness, _ = reference_f_and_K(solver)
+    np.testing.assert_allclose(solver.mesh.forces, forces, rtol=0, atol=1e-12 * np.abs(forces).max())
+    assert abs(solver.K_glo - stiffness).max() <= 1e-12 * abs(stiffness).max()
 
 
 def test_rebuild_block_structure_when_reusing_a_solver():

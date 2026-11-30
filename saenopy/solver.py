@@ -300,6 +300,9 @@ class Solver(Saveable):
         """
         if isinstance(beams, int):
             beams = build_beams(beams)
+        beams = np.asarray(beams)
+        if beams.ndim != 2 or beams.shape[1] != 3 or len(beams) == 0:
+            raise ValueError("Expected a non-empty array of beam directions with shape (N, 3).")
         self.s = beams
         self.N_b = beams.shape[0]
 
@@ -404,6 +407,11 @@ class Solver(Saveable):
             compute_s_bar(displacements, tetrahedra, Phi, beams, t0, t1, s_bar, s_norm)
 
             epsilon_b, epsbar_b, epsbarbar_b = self.material_model_look_up(s_norm[:n] - 1)
+            # Custom materials may return a constant or a per-beam derivative.
+            shape = (n, self.N_b)
+            if np.shape(epsbar_b) != shape or np.shape(epsbarbar_b) != shape:
+                epsbar_b = np.broadcast_to(epsbar_b, shape)
+                epsbarbar_b = np.broadcast_to(epsbarbar_b, shape)
 
             self._update_energy(epsilon_b, slice(t0, t1))
             compute_f_and_K(Phi, beams, t0, t1, s_bar, s_norm, epsbar_b, epsbarbar_b, self._V_over_Nb, f_glo, K_glo)
