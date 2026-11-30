@@ -37,3 +37,9 @@ then the PIV mesh would cut off information. Larger mesh sizes can be good if th
 decay of the deformation field is not well captured. Larger mesh sizes can lead to more accurate force reconstructions.
 
 .. figure:: images/parameters/mesh_total_size.png
+
+2D deformation exclusion masks
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+Enable **use 2D exclusion mask** to exclude selected regions from the target deformations.
+Nonzero mask pixels exclude the full Z column. Use one 2D image for all time points or a matching image series.
+In Python, pass the mask with ``ignore_mask_2d``.

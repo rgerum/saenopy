@@ -63,18 +63,39 @@ def test_f_and_K_match_reference():
         assert abs(M.K_glo - K_glo).max() <= 1e-12 * abs(K_glo).max()
 
 
+def test_rebuild_block_structure_when_reusing_a_solver():
+    M = make_solver(False)
+    # Same tetrahedra, with an extra (unused) node in the global matrix.
+    M.set_nodes(np.vstack([M.mesh.nodes, [1., 1., 1.]]))
+    for change in ("nodes", "tetrahedra", "boundary"):
+        if change == "tetrahedra":
+            # Reorder the local contributions without changing their count.
+            M.set_tetrahedra(M.mesh.tetrahedra[::-1].copy())
+        elif change == "boundary":
+            prescribed = np.full_like(M.mesh.nodes, np.nan)
+            prescribed[0] = 0.
+            M.set_boundary_condition(prescribed)
+        M.mesh.displacements[:] = .01 * M.mesh.nodes
+        M._check_relax_ready()
+        M._prepare_temporary_quantities()
+        M._update_glo_f_and_k()
+        forces, stiffness, _ = reference_f_and_K(M)
+        np.testing.assert_allclose(M.mesh.forces, forces, rtol=0, atol=1e-12 * np.abs(forces).max())
+        assert abs(M.K_glo - stiffness).max() <= 1e-12 * abs(stiffness).max()
+
+
 def test_regularization_operator_matches_explicit_matrix():
     M = make_solver(False)
     n = M.mesh.number_nodes
     M.mesh.displacements_target_mask = np.random.default_rng(1).random(n) > 0.3
-    M._I_diag = np.repeat(M.mesh.displacements_target_mask, 3).astype(float)
+    data_diagonal = np.repeat(M.mesh.displacements_target_mask, 3).astype(float)
     M.localweight = np.random.default_rng(2).uniform(0.1, 1, n)
     M.mesh.displacements_target = np.zeros((n, 3))
     M._compute_regularization_a_and_b(1e3)
 
     K = M.K_glo.tocsr()
     W = ssp.diags(np.repeat(M.localweight * 1e3, 3))
-    A = ssp.diags(M._I_diag) + K @ W @ K
+    A = ssp.diags(data_diagonal) + K @ W @ K
     x = np.random.default_rng(3).normal(size=n * 3)
     y = A @ x
     np.testing.assert_allclose(M.A @ x, y, rtol=0, atol=1e-12 * np.abs(y).max())
