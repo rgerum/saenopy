@@ -811,8 +811,12 @@ class Solver(Saveable):
         self._update_glo_f_and_k()
 
         # log and store values (if a target file was provided)
+        initial_method = method
         if hasattr(self, "physical_data_weights"):
-            self._update_local_regularization_weigth(method)
+            # On an undeformed mesh, the initial Classic force densities are roundoff.
+            if method == "huber" and not np.any(self.mesh.displacements):
+                initial_method = "uniform"
+            self._update_local_regularization_weigth(initial_method)
         relrec = []
         self.relrec = relrec
         if callback is not None:
@@ -832,7 +836,7 @@ class Solver(Saveable):
                 break
             # compute the weight matrix
             if method != "normal" or hasattr(self, "physical_data_weights"):
-                self._update_local_regularization_weigth(method)
+                self._update_local_regularization_weigth(initial_method if i == 0 else method)
 
             # compute A and b for the linear equation that solves the regularisation problem
             self._compute_regularization_a_and_b(alpha)

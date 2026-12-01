@@ -29,6 +29,44 @@ def _solver(mode, missing_target=False):
     return solver, info
 
 
+@pytest.mark.parametrize("start", ["zero", "previous", "prescribed"])
+def test_classic_huber_uses_the_actual_starting_field(start, monkeypatch):
+    solver, info = _solver("classic")
+    if start == "previous":
+        previous, _ = _solver("classic")
+        previous.solve_regularized(alpha=info["internal_alpha"], max_iterations=2)
+        solver.set_initial_displacements(previous.mesh.displacements)
+        assert solver.mesh.displacements.any()
+    elif start == "prescribed":
+        boundary = np.full_like(solver.mesh.nodes, np.nan)
+        boundary[0] = [1e-9, 0., 0.]
+        solver.set_boundary_condition(boundary)
+
+    calls = []
+    update = solver._update_local_regularization_weigth
+
+    def observe(method):
+        calls.append(method)
+        update(method)
+
+    monkeypatch.setattr(solver, "_update_local_regularization_weigth", observe)
+    solver.solve_regularized(alpha=info["internal_alpha"], max_iterations=2)
+    initial = "uniform" if start == "zero" else "huber"
+    assert calls == [initial, initial, "huber"]  # initial objective and two updates
+
+
+def test_surface_cold_start_matches_previous_geometric_weights(monkeypatch):
+    candidate, info = _solver("surface")
+    reference, _ = _solver("surface")
+    update = reference._update_local_regularization_weigth
+    monkeypatch.setattr(reference, "_update_local_regularization_weigth", lambda method: update("huber"))
+    for solver in (candidate, reference):
+        solver.solve_regularized(alpha=info["internal_alpha"], max_iterations=3)
+    np.testing.assert_array_equal(candidate.mesh.forces, reference.mesh.forces)
+    np.testing.assert_array_equal(candidate.mesh.displacements, reference.mesh.displacements)
+    np.testing.assert_array_equal(candidate.regularisation_results, reference.regularisation_results)
+
+
 def _explicit_system(solver, alpha, *, exclude_fixed_forces=False):
     """Previous sparse assembly, optionally excluding prescribed-node reactions."""
     coefficient = np.repeat(solver.localweight * alpha, 3)
