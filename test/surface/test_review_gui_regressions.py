@@ -695,9 +695,9 @@ def test_force_time_slider_refreshes_stop_reason(gui_window):
     result.solvers[0].regularisation_parameters = {"stop_reason": "max_iterations"}
     result.solvers[1].regularisation_parameters = {"stop_reason": "objective_plateau"}
     regularizer.setResult(result)
-    assert "iteration budget" in regularizer.fit_status_text.text()
+    assert "iteration limit" in regularizer.fit_status_text.text()
     gui_window.t_slider.setRange(0, 1)
     gui_window.t_slider.setValue(1)
     assert "Objective plateau" in regularizer.fit_status_text.text()
     gui_window.t_slider.setValue(0)
-    assert "iteration budget" in regularizer.fit_status_text.text()
+    assert "iteration limit" in regularizer.fit_status_text.text()
