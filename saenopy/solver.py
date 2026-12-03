@@ -226,7 +226,8 @@ class Solver(Saveable):
         """
         # check the input
         displacements = np.asarray(displacements)
-        assert displacements.shape == (self.mesh.number_nodes, 3)
+        # A reloaded mesh already has its nodes before solver caches are rebuilt.
+        assert displacements.shape == self.mesh.nodes.shape
         self.mesh.displacements[self.mesh.movable] = displacements[self.mesh.movable].astype(np.float64)
 
     #def _set_external_forces(self, forces: NDArray[Shape["N_c, 3"], Float]):

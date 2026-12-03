@@ -675,7 +675,7 @@ class Regularizer(PipelineModule):
         messages = {
             "stagnation": "Stopped: stagnation. Force convergence is not confirmed; inspect the field and data fit.",
             "time_limit": "Stopped: time budget reached. Force convergence is not confirmed.",
-            "max_iterations": "Stopped: iteration budget reached. Force convergence is not confirmed.",
+            "max_iterations": "Frame reached its iteration limit. Showing the last accepted field; convergence is unconfirmed.",
             "objective_plateau": "Objective plateau reached. This does not certify full force-field convergence.",
             "zero_target": "Exactly zero target at the undeformed reference: no inverse updates needed.",
             "cancelled": "Cancelled: showing the last accepted field.",
