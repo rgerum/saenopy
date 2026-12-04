@@ -241,23 +241,34 @@ class MeshCreator(PipelineModule):
     def _update_boundary_preview(self):
         bounds = None
         selected = {}
-        if self.check_available(self.result) and self.boundaries_button.isChecked():
-            params = self.result.mesh_parameters_tmp
-            nodes = self.result.mesh_piv[0].nodes
-            try:
-                axes = interpolation_mesh_axes(nodes, params)
-            except ValueError as exc:
-                self.input_fixed_boundaries.info.setText(str(exc))
-            else:
-                selected = params.get("fixed_boundaries") or {}
-                centre = (nodes.max(axis=0) + nodes.min(axis=0)) / 2
-                bounds = (np.array([[a[0], a[-1]] for a in axes]) + centre[:, None]) * 1e6
-                hint = "Interpolate mesh to apply."
-                if self.result.solvers and all(solver is not None for solver in self.result.solvers):
-                    hint = "Reset the existing solver mesh before interpolating again."
-                node_count = int(np.prod([len(a) for a in axes]))
-                self.input_fixed_boundaries.info.setText(f"{node_count:,} mesh nodes · {hint}")
+        if self.check_available(self.result):
+            params = self._boundary_preview_parameters()
+            if params is not None:
+                bounds, selected = self._boundary_preview_geometry(params)
         self.parent.tab2.set_fixed_boundary_preview(bounds, selected)
+
+    def _boundary_preview_parameters(self):
+        if self.boundaries_button.isChecked():
+            return self.result.mesh_parameters_tmp
+        applied = self.result.mesh_parameters or {}
+        if applied.get("fixed_boundaries") and any(s is not None for s in (self.result.solvers or [])):
+            return applied
+
+    def _boundary_preview_geometry(self, params):
+        nodes = self.result.mesh_piv[0].nodes
+        try:
+            axes = interpolation_mesh_axes(nodes, params)
+        except ValueError as exc:
+            self.input_fixed_boundaries.info.setText(str(exc))
+            return None, {}
+        centre = (nodes.max(axis=0) + nodes.min(axis=0)) / 2
+        bounds = (np.array([[a[0], a[-1]] for a in axes]) + centre[:, None]) * 1e6
+        hint = "Interpolate mesh to apply."
+        if self.result.solvers and all(solver is not None for solver in self.result.solvers):
+            hint = "Reset the existing solver mesh before interpolating again."
+        node_count = int(np.prod([len(a) for a in axes]))
+        self.input_fixed_boundaries.info.setText(f"{node_count:,} mesh nodes · {hint}")
+        return bounds, params.get("fixed_boundaries") or {}
 
     def _update_boundary_controls(self):
         available = self.check_available(self.result)

@@ -32,13 +32,8 @@ def _place_end(axis, end, position):
     return np.concatenate((axis, added))
 
 
-def interpolation_mesh_axes(piv_nodes, params):
-    """Return solver axes in metres, centred on the PIV bounding box.
-
-    `fixed_boundaries` maps face names (e.g. `z_min`) to nonnegative
-    distances in micrometres from the PIV centre. Other ends follow the
-    original Saenopy mesh sizing.
-    """
+def interpolation_mesh_scaling(piv_nodes, params):
+    """Return the scaling arguments for Saenopy's regular box mesh."""
     size = params["mesh_size"]
     if isinstance(size, str) and size == "piv":
         size = np.ptp(piv_nodes, axis=0) * 1e6
@@ -48,11 +43,18 @@ def interpolation_mesh_axes(piv_nodes, params):
     if np.any(np.asarray(size) < 2 * element_size):
         raise ValueError("Mesh size needs to be at least twice the element size.")
 
-    axes = [
-        get_scaling(element_size * 1e-6, params.get("inner_region", size[0]) * 1e-6,
-                    length * 1e-6 / 2, 0, params.get("thinning_factor", 0))
-        for length in size
-    ]
+    return (element_size * 1e-6, params.get("inner_region", size[0]) * 1e-6,
+            np.asarray(size) * 1e-6 / 2, [0, 0, 0], params.get("thinning_factor", 0))
+
+
+def interpolation_mesh_axes(piv_nodes, params):
+    """Return solver axes in metres, centred on the PIV bounding box.
+
+    `fixed_boundaries` maps each fixed face to a distance from the PIV centre
+    in micrometres. Other faces use the regular Saenopy mesh sizing.
+    """
+    spacing, inner, half_size, centre, thinning = interpolation_mesh_scaling(piv_nodes, params)
+    axes = [get_scaling(spacing, inner, half, origin, thinning) for half, origin in zip(half_size, centre)]
     for face, distance_um in (params.get("fixed_boundaries") or {}).items():
         if face not in FIXED_FACES:
             raise ValueError(f"Unknown fixed face: {face}.")

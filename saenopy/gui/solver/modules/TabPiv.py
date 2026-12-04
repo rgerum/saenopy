@@ -42,6 +42,14 @@ class TabPiv(TabModule):
                     parent.shared_properties.add_property("z_slider", self)
 
                 self.vtk_toolbar = VTK_Toolbar(self.plotter, self.update_display, "deformation", z_slider=self.z_slider, shared_properties=self.parent.shared_properties).addToLayout()
+                self.show_walls = QtWidgets.QToolButton(self.vtk_toolbar)
+                self.show_walls.setText("Show walls")
+                self.show_walls.setToolTip("Show or hide the fixed wall overlays in this view.")
+                self.show_walls.setCheckable(True)
+                self.show_walls.setChecked(True)
+                self.show_walls.hide()
+                self.show_walls.toggled.connect(self._set_wall_visibility)
+                self.vtk_toolbar.layout().addWidget(self.show_walls)
 
                 self.t_slider = QTimeSlider(connected=self.update_display).addToLayout()
                 self.tab.parent().t_slider = self.t_slider
@@ -64,11 +72,17 @@ class TabPiv(TabModule):
         if faces == old_faces and np.array_equal(bounds, old_bounds):
             return
         self.fixed_boundary_preview = (bounds, faces)
+        self.show_walls.setVisible(bool(faces))
         self._boundary_overlay_dirty = True
         if self.current_tab_selected:
             self._draw_fixed_boundary_preview()
         else:
             self.current_result_plotted = False
+
+    def _set_wall_visibility(self, visible):
+        for actor in self._boundary_actors:
+            actor.SetVisibility(visible)
+        self.plotter.render()
 
     def _draw_fixed_boundary_preview(self):
         self._boundary_overlay_dirty = False
@@ -95,10 +109,10 @@ class TabPiv(TabModule):
                     always_visible=True, text_color="white", shape_color="#245778",
                     font_size=12, reset_camera=False, render=False),
             ])
-        if faces:
+        if faces and self.show_walls.isChecked():
             # Include walls beyond the image box while retaining the viewing angle.
             self.plotter.reset_camera(render=False)
-        self.plotter.render()
+        self._set_wall_visibility(self.show_walls.isChecked())
 
     def setResult(self, result: Result):
         super().setResult(result)

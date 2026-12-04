@@ -1283,16 +1283,20 @@ def interpolate_mesh(mesh: PivMesh, xpos2: np.ndarray, params: dict, *,
     extent do not have displacement targets.
     """
     import saenopy
-    from saenopy.multigrid_helper import create_box_mesh, get_nodes_with_one_face
-    from saenopy.mesh_boundaries import FIXED_FACES, interpolation_mesh_axes
+    from saenopy.multigrid_helper import create_box_mesh, get_nodes_with_one_face, get_scaled_mesh
+    from saenopy.mesh_boundaries import FIXED_FACES, interpolation_mesh_axes, interpolation_mesh_scaling
 
     if custom_mask is not None:
         if ignore_mask_2d is not None:
             raise ValueError("Supply only ignore_mask_2d; custom_mask is its compatibility alias.")
         ignore_mask_2d = custom_mask
 
-    axes = interpolation_mesh_axes(mesh.nodes, params)
-    points, cells = create_box_mesh(*axes)
+    fixed_boundaries = params.get("fixed_boundaries")
+    if fixed_boundaries:
+        axes = interpolation_mesh_axes(mesh.nodes, params)
+        points, cells = create_box_mesh(*axes)
+    else:
+        points, cells = get_scaled_mesh(*interpolation_mesh_scaling(mesh.nodes, params))
 
     R = (mesh.nodes - np.min(mesh.nodes, axis=0)) - (np.max(mesh.nodes, axis=0) - np.min(mesh.nodes, axis=0)) / 2
     # Filter a copy on the original PIV grid after reference correction. Keep the
@@ -1323,9 +1327,9 @@ def interpolate_mesh(mesh: PivMesh, xpos2: np.ndarray, params: dict, *,
     M = saenopy.Solver()
     M.set_nodes(points)
     M.set_tetrahedra(cells)
-    if params.get("fixed_boundaries"):
+    if fixed_boundaries:
         fixed = np.zeros(len(points), dtype=bool)
-        for face in params["fixed_boundaries"]:
+        for face in fixed_boundaries:
             axis, end = FIXED_FACES[face]
             fixed |= points[:, axis] == axes[axis][end]
         fixed_displacements = np.full(points.shape, np.nan)
