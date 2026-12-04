@@ -21,7 +21,7 @@ class TabPiv(TabModule):
 
     def __init__(self, parent: "BatchEvaluate"):
         super().__init__(parent)
-        self.fixed_boundary_preview = (None, {})
+        self.fixed_boundary_preview = (None, ())
         self._boundary_actors = []
         self._boundary_overlay_dirty = False
 
@@ -42,15 +42,6 @@ class TabPiv(TabModule):
                     parent.shared_properties.add_property("z_slider", self)
 
                 self.vtk_toolbar = VTK_Toolbar(self.plotter, self.update_display, "deformation", z_slider=self.z_slider, shared_properties=self.parent.shared_properties).addToLayout()
-                self.show_walls = QtWidgets.QToolButton(self.vtk_toolbar)
-                self.show_walls.setText("Show walls")
-                self.show_walls.setToolTip("Show or hide the fixed wall overlays in this view.")
-                self.show_walls.setCheckable(True)
-                self.show_walls.setChecked(True)
-                self.show_walls.hide()
-                self.show_walls.toggled.connect(self._set_wall_visibility)
-                self.vtk_toolbar.layout().addWidget(self.show_walls)
-
                 self.t_slider = QTimeSlider(connected=self.update_display).addToLayout()
                 self.tab.parent().t_slider = self.t_slider
 
@@ -68,21 +59,16 @@ class TabPiv(TabModule):
             self.z_slider.setValue(value)
 
     def set_fixed_boundary_preview(self, bounds, faces):
+        faces = tuple(faces)
         old_bounds, old_faces = self.fixed_boundary_preview
         if faces == old_faces and np.array_equal(bounds, old_bounds):
             return
         self.fixed_boundary_preview = (bounds, faces)
-        self.show_walls.setVisible(bool(faces))
         self._boundary_overlay_dirty = True
         if self.current_tab_selected:
             self._draw_fixed_boundary_preview()
         else:
             self.current_result_plotted = False
-
-    def _set_wall_visibility(self, visible):
-        for actor in self._boundary_actors:
-            actor.SetVisibility(visible)
-        self.plotter.render()
 
     def _draw_fixed_boundary_preview(self):
         self._boundary_overlay_dirty = False
@@ -90,29 +76,21 @@ class TabPiv(TabModule):
             self.plotter.remove_actor(actor, reset_camera=False, render=False)
         self._boundary_actors.clear()
         bounds, faces = self.fixed_boundary_preview
-        for face, distance in faces.items():
+        for face in faces:
             axis, end = FIXED_FACES[face]
             i, j = [idx for idx in range(3) if idx != axis]
             corners = np.empty((4, 3))
             corners[:, axis] = bounds[axis, end]
             corners[:, i] = bounds[i, [0, 0, 1, 1]]
             corners[:, j] = bounds[j, [0, 1, 1, 0]]
-            side = "−" if end == 0 else "+"
-            label = f"{face[0].upper()}{side}  {distance:g} µm"
-            color = "#3e98d2"
-            self._boundary_actors.extend([
+            self._boundary_actors.append(
                 self.plotter.add_mesh(pv.PolyData(corners, [4, 0, 1, 2, 3]),
-                                      color=color, opacity=0.25, show_edges=True, edge_color=color,
-                                      reset_camera=False, render=False),
-                self.plotter.add_point_labels(
-                    corners.mean(axis=0, keepdims=True), [label], show_points=False,
-                    always_visible=True, text_color="white", shape_color="#245778",
-                    font_size=12, reset_camera=False, render=False),
-            ])
-        if faces and self.show_walls.isChecked():
-            # Include walls beyond the image box while retaining the viewing angle.
-            self.plotter.reset_camera(render=False)
-        self._set_wall_visibility(self.show_walls.isChecked())
+                                      color="#68b5e0", opacity=0.2, lighting=False,
+                                      show_edges=True, edge_color="#68b5e0",
+                                      reset_camera=False, render=False))
+        if faces:
+            self.plotter.reset_camera_clipping_range()
+        self.plotter.render()
 
     def setResult(self, result: Result):
         super().setResult(result)
@@ -151,6 +129,8 @@ class TabPiv(TabModule):
 
         if mesh is None:
             plotter.clear()
+            self._boundary_actors.clear()
+            self._boundary_overlay_dirty = True
             plotter.render()
             plotter.show()
             return

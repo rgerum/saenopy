@@ -285,7 +285,7 @@ class MeshParametersDict(TypedDict, total=False):
     reference_stack: str
     element_size: float
     mesh_size: Union[Tuple[float, float, float], str]
-    fixed_boundaries: dict[str, float]  # Face names to distances from the PIV centre in µm.
+    fixed_boundaries: list[str]  # Selected faces of the interpolation mesh.
     custom_mask: str              # optional local:N image source; nonzero XY columns are ignored
     # --- robust deformation-outlier filter (added in save version 1.8) ---
     # Optional: official old files (< 1.8) do not contain these; they are filled

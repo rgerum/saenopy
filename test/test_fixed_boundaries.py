@@ -14,7 +14,7 @@ def piv_grid():
 
 def test_unchecked_boundaries_use_the_original_cartesian_mesh():
     piv = piv_grid()
-    params = dict(mesh_size=(80, 85, 82), element_size=13, fixed_boundaries={})
+    params = dict(mesh_size=(80, 85, 82), element_size=13, fixed_boundaries=[])
     solver = saenopy.interpolate_mesh(piv, piv.displacements_measured, params)
     points, tets = get_scaled_mesh(13e-6, 80e-6, np.array([80, 85, 82]) * 0.5e-6, [0, 0, 0], 0)
     np.testing.assert_array_equal(solver.mesh.nodes, points)
@@ -22,17 +22,22 @@ def test_unchecked_boundaries_use_the_original_cartesian_mesh():
     assert solver.mesh.movable.all()
 
 
-def test_graded_boundary_mesh_preserves_measured_targets_and_fixed_nodes(tmp_path):
+@pytest.mark.parametrize("faces", [["z_min", "x_max"], {"z_min": 239, "x_max": 32}])
+def test_fixed_faces_preserve_mesh_geometry_and_survive_reload(tmp_path, faces):
     piv = piv_grid()
-    params = dict(mesh_size="piv", element_size=13, fixed_boundaries={"z_min": 239, "x_max": 32})
+    params = dict(mesh_size=(82, 86, 239), element_size=13, fixed_boundaries=faces)
     solver = saenopy.interpolate_mesh(piv, piv.displacements_measured, params)
+    free_solver = saenopy.interpolate_mesh(piv, piv.displacements_measured, dict(params, fixed_boundaries=[]))
     nodes = solver.mesh.nodes
-    np.testing.assert_allclose(nodes.min(axis=0) * 1e6, [-39, -39, -239])
-    np.testing.assert_allclose(nodes.max(axis=0) * 1e6, [32, 39, 39])
+    np.testing.assert_array_equal(nodes, free_solver.mesh.nodes)
+    np.testing.assert_array_equal(solver.mesh.tetrahedra, free_solver.mesh.tetrahedra)
+    np.testing.assert_allclose(nodes.min(axis=0) * 1e6, [-39, -39, -117])
+    np.testing.assert_allclose(nodes.max(axis=0) * 1e6, [39, 39, 117])
     fixed = (nodes[:, 0] == nodes[:, 0].max()) | (nodes[:, 2] == nodes[:, 2].min())
-    extension = nodes[:, 2] < -40e-6
-    assert len(np.unique(nodes[extension, 2])) < 200 / 13
+    extension = np.abs(nodes[:, 2]) > 40e-6
     np.testing.assert_array_equal(~solver.mesh.movable, fixed)
+    np.testing.assert_array_equal(solver.mesh.displacements_target[~fixed],
+                                  free_solver.mesh.displacements_target[~fixed])
     np.testing.assert_allclose(solver.mesh.displacements_target[~(fixed | extension)],
                                -0.015 * nodes[~(fixed | extension)])
     assert np.isnan(solver.mesh.displacements_target[fixed | extension]).all()
@@ -42,7 +47,7 @@ def test_graded_boundary_mesh_preserves_measured_targets_and_fixed_nodes(tmp_pat
                             mesh_parameters=params, solvers=[solver])
     result.save()
     restored = saenopy.Result.load(result.output)
-    assert restored.mesh_parameters["fixed_boundaries"] == params["fixed_boundaries"]
+    assert set(restored.mesh_parameters["fixed_boundaries"]) == set(faces)
     restored.reset_regularisation_results()
     solver = restored.solvers[0]
     np.testing.assert_array_equal(~solver.mesh.movable, fixed)
@@ -55,7 +60,7 @@ def test_fit_keeps_wall_fixed_and_stores_its_reaction(surface):
     from saenopy.reconstruction import fit_result
 
     piv = piv_grid()
-    params = dict(mesh_size="piv", element_size=13, fixed_boundaries={"z_min": 39})
+    params = dict(mesh_size="piv", element_size=13, fixed_boundaries=["z_min"])
     solver = saenopy.interpolate_mesh(piv, piv.displacements_measured, params)
     mesh = solver.mesh
     result = saenopy.Result(mesh_piv=[piv], mesh_parameters=params, solvers=[solver],

@@ -19,54 +19,66 @@ def test_boundary_preview_tracks_toggles_and_the_applied_mesh(gui_window, tmp_pa
 
     nodes, tets = create_box_mesh(np.arange(-4, 5) * 13e-6)
     piv = PivMesh(nodes=nodes, tetrahedra=tets, displacements_measured=-0.01 * nodes)
+    size = (112, 124, 260)
     result = Result(output=tmp_path / "preview.saenopy", mesh_piv=[piv],
-                    mesh_parameters=dict(mesh_size="piv", element_size=13, reference_stack="next"))
+                    mesh_parameters=dict(mesh_size=size, element_size=13, reference_stack="next"))
     gui_window.set_current_result.emit(result)
     module = gui_window.sub_module_mesh
     preview = gui_window.tab2
     module.boundaries_button.click()
+    dialog = module._boundaries_dialog
+    assert not dialog.isModal()
     assert gui_window.tabs.currentWidget() is preview.tab.parent()
     assert not preview._boundary_actors
-    assert preview.show_walls.isHidden()
 
-    box, spin = module.input_fixed_boundaries.faces["z_min"]
-    box.click()
-    spin.setValue(237.5)
-    assert result.mesh_parameters_tmp["fixed_boundaries"] == {"z_min": 237.5}
-    assert len(preview._boundary_actors) == 2
-    assert "arrows" in preview.plotter.renderer.actors
-    assert preview.fixed_boundary_preview[0][2, 0] == pytest.approx(-237.5)
-    assert not preview.show_walls.isHidden()
+    box = dialog.faces["z_min"]
     arrows = preview.plotter.renderer.actors["arrows"]
     camera = tuple(preview.plotter.camera_position)
-    preview.show_walls.click()
-    assert all(not actor.GetVisibility() for actor in preview._boundary_actors)
+    box.click()
+    assert len(preview._boundary_actors) == 1
+    assert preview.fixed_boundary_preview[0][2, 0] == pytest.approx(-130)
     assert preview.plotter.renderer.actors["arrows"] is arrows
     assert tuple(preview.plotter.camera_position) == camera
-    assert result.mesh_parameters_tmp["fixed_boundaries"] == {"z_min": 237.5}
-    preview.show_walls.click()
-    assert all(actor.GetVisibility() for actor in preview._boundary_actors)
-    box.click()
-    assert result.mesh_parameters_tmp["fixed_boundaries"] == {}
-    assert not preview._boundary_actors
-    assert preview.show_walls.isHidden()
-    assert "arrows" in preview.plotter.renderer.actors
-    box.click()
+    assert not result.mesh_parameters_tmp.get("fixed_boundaries")
+    assert result.mesh_parameters_tmp["mesh_size"] == size
 
+    dialog.show_walls.click()
+    assert not preview._boundary_actors
+    assert preview.plotter.renderer.actors["arrows"] is arrows
+    assert tuple(preview.plotter.camera_position) == camera
+    assert dialog.selected_faces() == ["z_min"]
+    dialog.show_walls.click()
+    assert len(preview._boundary_actors) == 1
+    dialog.reject()
+    assert not preview._boundary_actors
+    assert not result.mesh_parameters_tmp.get("fixed_boundaries")
+
+    module.boundaries_button.click()
+    dialog = module._boundaries_dialog
+    dialog.faces["z_min"].click()
+    dialog.accept()
+    assert result.mesh_parameters_tmp["fixed_boundaries"] == ["z_min"]
     module.process(result, dict(result.mesh_parameters_tmp))
     mesh = result.solvers[0].mesh
-    assert mesh.nodes[:, 2].min() == pytest.approx(-237.5e-6)
+    assert mesh.nodes[:, 2].min() == pytest.approx(-130e-6)
     fixed_nodes = ~mesh.movable
     module.boundaries_button.click()
-    assert not preview.show_walls.isHidden()
-    preview.show_walls.click()
-    assert all(not actor.GetVisibility() for actor in preview._boundary_actors)
+    dialog = module._boundaries_dialog
+    assert dialog.selected_faces() == ["z_min"]
+    dialog.show_walls.click()
+    assert not preview._boundary_actors
     np.testing.assert_array_equal(~mesh.movable, fixed_nodes)
     assert np.all(mesh.displacements[fixed_nodes] == 0)
-    assert result.mesh_parameters["fixed_boundaries"] == {"z_min": 237.5}
+    assert result.mesh_parameters["fixed_boundaries"] == ["z_min"]
+    assert result.mesh_parameters["mesh_size"] == size
+    dialog.show_walls.click()
 
     # An older file selected next should start with all boundary boxes unchecked.
     older = Result(mesh_piv=[piv], mesh_parameters=dict(mesh_size="piv", element_size=13))
     gui_window.set_current_result.emit(older)
-    assert not box.isChecked()
+    assert module._boundaries_dialog is None
     assert not preview._boundary_actors
+    module.boundaries_button.click()
+    dialog = module._boundaries_dialog
+    assert not dialog.selected_faces()
+    dialog.reject()
