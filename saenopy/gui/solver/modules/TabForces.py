@@ -64,9 +64,22 @@ class TabForces(TabModule):
                 self.t_slider = QTimeSlider(connected=self.update_display).addToLayout()
                 self.tab.parent().t_slider = self.t_slider
                 self.parent.t_slider = self.t_slider
-                for control in (self.traction_component, self.traction_geometry):
-                    control.setVisible(False)
-                    control.valueChanged.connect(self.update_display)
+                self.traction_component.hide()
+                self.traction_geometry.hide()
+                self.vtk_toolbar.use_tractions.button.clicked.connect(self._traction_mode_clicked)
+                self.traction_component.valueChanged.connect(self._traction_component_changed)
+                self.traction_geometry.valueChanged.connect(self.update_display)
+
+    def _traction_mode_clicked(self):
+        mode = self.vtk_toolbar.use_tractions.value()
+        if mode:
+            self.traction_component.setValue(self.traction_component.values[mode - 1])
+        self.update_display()
+
+    def _traction_component_changed(self, component):
+        mode = self.traction_component.values.index(component) + 1
+        self.vtk_toolbar.use_tractions.setValue(mode)
+        self.update_display()
 
     def z_slider_value_changed(self):
         self.update_display()
@@ -182,11 +195,12 @@ class TabForces(TabModule):
                                 stack_shape=stack_shape, log_scale=self.vtk_toolbar.use_log.value(),
                                 show_surface=show_surface)
             else:
+                mesh_bounds = (mesh.nodes.min(axis=0) * 1e6, mesh.nodes.max(axis=0) * 1e6) if show_tractions else None
                 showVectorField(self.plotter, M.mesh, None, "forces",
                                 display_image=display_image,
                                 colormap2=self.vtk_toolbar.colormap_chooser2.value(),
                                 show_grid=self.vtk_toolbar.show_grid.value(),
-                                stack_shape=stack_shape, show_surface=show_surface,
+                                stack_shape=stack_shape, stack_min_max=mesh_bounds, show_surface=show_surface,
                                 traction_component=self.traction_component.value() if show_tractions else None,
                                 traction_on_nodes=self.traction_geometry.value() == "points")
             if cam_pos is not None:

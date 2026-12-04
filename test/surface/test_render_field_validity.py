@@ -1,5 +1,6 @@
 """Pending force fields and missing measurements must remain distinguishable."""
 import importlib
+from types import SimpleNamespace
 
 import numpy as np
 import pytest
@@ -130,6 +131,8 @@ def test_forces_require_completed_or_current_live_evidence(gui_window, monkeypat
 
 def test_traction_view_switches_fields_and_hides_on_legacy_frame(gui_window):
     result = series_result(2)
+    stack = SimpleNamespace(shape=(16, 16, 16), voxel_size=(1., 1., 1.), channels=["matrix"])
+    result.stacks = [stack, stack]
     for solver in result.solvers:
         solver.regularisation_results = np.ones((2, 3))
         solver.mesh.forces[:] = 1e-10
@@ -141,20 +144,23 @@ def test_traction_view_switches_fields_and_hides_on_legacy_frame(gui_window):
     )
     viewer = gui_window.tab5
     toolbar = viewer.vtk_toolbar
+    toolbar.show_image.setValue(0)
+    toolbar.show_grid.setValue(2)
     viewer.setResult(result)
-    viewer.t_slider.setRange(0, 1)
+    assert viewer.t_slider.t_slider.maximum() == 1
     viewer.t_slider.setValue(0)
     viewer.current_tab_selected = True
     viewer.update_display()
     assert not toolbar.use_tractions.isHidden()
     assert "surface_tractions" not in viewer.plotter.actors
-    toolbar.use_tractions.setValue(True, send_signal=True)
     assert viewer.traction_geometry.value() == "points"
     for component, label, expected in (
             ("magnitude", "Traction magnitude (Pa)", np.sqrt(13)),
             ("normal", "Normal traction (Pa)", -3.),
             ("tangential", "Tangential traction (Pa)", 2.)):
-        viewer.traction_component.setValue(component, send_signal=True)
+        toolbar.use_tractions.button.click()
+        assert viewer.traction_component.value() == component
+        assert toolbar.use_tractions.button.isChecked()
         assert list(viewer.plotter.scalar_bars.keys()) == [label]
         actor = viewer.plotter.actors["surface_tractions"]
         points = actor.GetMapper().GetInput()
@@ -162,6 +168,13 @@ def test_traction_view_switches_fields_and_hides_on_legacy_frame(gui_window):
         np.testing.assert_allclose(points.GetPoint(0), result.solvers[0].mesh.nodes[1] * 1e6)
         assert points.GetPointData().GetScalars().GetTuple1(0) == expected
         assert points.GetPointData().GetScalars().GetTuple1(1) == expected
+        opacity = np.asarray(actor.mapper.lookup_table.values)[:, -1]
+        near_zero = len(opacity) // 2 if component == "normal" else 0
+        assert opacity[near_zero] < 30 and opacity[-1] == 255
+        if component == "normal":
+            assert opacity[0] == 255
+            np.testing.assert_array_equal(opacity, opacity[::-1])
+        assert "border" in viewer.plotter.actors
         assert "arrows" not in viewer.plotter.actors
     toolbar.use_surface.setValue(True, send_signal=True)
     assert "traction_interface" in viewer.plotter.actors
@@ -169,14 +182,22 @@ def test_traction_view_switches_fields_and_hides_on_legacy_frame(gui_window):
     assert "traction_interface" not in viewer.plotter.actors
     actor = viewer.plotter.actors["surface_tractions"]
     assert actor.GetMapper().GetInput().GetCellData().GetScalars().GetTuple1(0) == 2.
+    # The dropdown and the button share the same position in the cycle.
+    viewer.traction_component.setValue("normal", send_signal=True)
+    assert toolbar.use_tractions.value() == 2
+    toolbar.use_tractions.button.click()
+    assert viewer.traction_component.value() == "tangential"
     viewer.t_slider.setValue(1)
     assert toolbar.use_tractions.isHidden()
     assert viewer.traction_component.isHidden()
     assert viewer.traction_geometry.isHidden()
     assert "surface_tractions" not in viewer.plotter.actors
+    assert "border" in viewer.plotter.actors
     viewer.t_slider.setValue(0)
     assert not toolbar.use_tractions.isHidden()
     assert "surface_tractions" in viewer.plotter.actors
-    toolbar.use_tractions.setValue(False, send_signal=True)
+    toolbar.use_tractions.button.click()
     assert "surface_tractions" not in viewer.plotter.actors
+    assert not toolbar.use_tractions.button.isChecked()
+    assert "border" in viewer.plotter.actors
     assert "arrows" in viewer.plotter.actors

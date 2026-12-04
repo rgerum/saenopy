@@ -106,9 +106,16 @@ def _draw_surface_tractions(plotter, data, component, *, nodes_m=None, show_inte
             title = "Traction magnitude (Pa)"
         colormap = "viridis"
         limits = (0, float(np.nanmax(values)) or 1.0)
-    mesh_options = dict(scalars="traction", cmap=colormap, clim=limits, nan_color="lightgray",
+    # Apply opacity through the same linear Pa lookup table for points and
+    # faces. Use distance from zero so the signed component fades symmetrically.
+    colors = pv.LookupTable(cmap=colormap, scalar_range=limits, nan_color="lightgray")
+    levels = np.linspace(*limits, colors.n_values)
+    opacity = .06 + .94 * np.clip(np.abs(levels) / (.12 * limits[1]), 0, 1)
+    colors.apply_opacity(np.rint(opacity * 255).astype(np.uint8))
+    mesh_options = dict(scalars="traction", cmap=colors, clim=limits,
                         lighting=False, scalar_bar_args={"title": title, "fmt": "%.3g",
-                                                         "width": .65, "position_x": .175},
+                                                         "width": .65, "position_x": .175,
+                                                         "use_opacity": False},
                         name="surface_tractions", render=False)
     if nodes_m is not None:
         # FEM nodes visualize their projected triangle's value in Pa. Nodes

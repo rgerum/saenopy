@@ -127,11 +127,10 @@ class VTK_Toolbar(QtWidgets.QWidget):
                 self.use_log.valueChanged.connect(self.update_display)
 
             if traction_controls:
-                self.use_tractions = QtShortCuts.QInputBool(None, "", False, icon=["Tractions", "Tractions"])
+                self.use_tractions = QtShortCuts.QInputBool(None, "", 0, icon=["Tractions"] * 4)
                 self.use_tractions.button.setToolTip(
-                    "Show tractions in Pa. FEM points inherit the value on their projected triangle.")
+                    "Cycle through traction magnitude, signed normal, tangential magnitude, and off.")
                 self.use_tractions.hide()
-                self.use_tractions.valueChanged.connect(self.update_display)
 
             self.use_nans.valueChanged.connect(self.update_display)
             self.show_grid = QtShortCuts.QInputBool(None, "", True,
