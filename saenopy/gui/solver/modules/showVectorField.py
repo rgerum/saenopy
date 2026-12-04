@@ -165,7 +165,7 @@ def showVectorField2(self, M, points_name):
 def showVectorField(plotter: QtInteractor, obj: Solver, field: np.ndarray, name: str, center=None, center_color="m", show_nan=True, stack_shape=None,
                     show_all_points=False, factor=.1, scalebar_max=None, display_image=None, show_grid=True,
                     colormap="turbo", colormap2=None, stack_min_max=None, arrow_opacity=1, skip=1, log_scale=False,
-                    show_surface=False, traction_component=None, traction_on_nodes=False):
+                    show_surface=False, *, traction_component=None, traction_on_nodes=False):
     # ensure that the image is either with color channels or no channels
     if (display_image is not None) and (display_image[0].shape[2] == 1):
         display_image[0] = display_image[0][:, :, 0]
@@ -306,9 +306,10 @@ def showVectorField(plotter: QtInteractor, obj: Solver, field: np.ndarray, name:
 
         # surface-regularization nodes (drawn here so they share the deferred render)
         _draw_surface_nodes(plotter, obj, show_surface and traction_component is None)
-        _draw_surface_tractions(plotter, getattr(obj, "surface_tractions", None), traction_component,
-                                nodes_m=obj.nodes if traction_component and traction_on_nodes else None,
-                                show_interface=show_surface)
+        if traction_component is not None or "surface_tractions" in plotter.actors:
+            _draw_surface_tractions(plotter, getattr(obj, "surface_tractions", None), traction_component,
+                                    nodes_m=obj.nodes if traction_component and traction_on_nodes else None,
+                                    show_interface=show_surface)
 
         plotter.remove_bounds_axes()
 
