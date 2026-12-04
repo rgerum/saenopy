@@ -622,6 +622,7 @@ def test_preview_mask_is_transient_used_for_display_and_not_saved(gui_window, mo
     monkeypatch.setattr(gui_window.tab5, "update_display", lambda: None)
     regularizer.preview_segmentation()
     assert "segmentation failed" not in regularizer.input_button_preview_text.text()
+    assert gui_window.tab5.vtk_toolbar.use_surface.value() == 2
     np.testing.assert_array_equal(solver.mesh.cell_boundary_mask, fitted_mask)
     np.testing.assert_array_equal(solver.mesh._segmentation_preview[2], preview_mask)
     assert gui_window.tab5.checkTabEnabled(result)
@@ -639,6 +640,8 @@ def test_preview_mask_is_transient_used_for_display_and_not_saved(gui_window, mo
     with patch.object(renderer.pv, "PolyData", DisplayMesh):
         renderer._draw_surface_nodes(plotter, solver.mesh, True)
     np.testing.assert_array_equal(actors["surface_nodes"].points, solver.mesh.nodes[preview_mask] * 1e6)
+    renderer._draw_segmentation_surface(plotter, solver.mesh, use_preview=True)
+    np.testing.assert_allclose(actors["segmentation_surface"].points, solver.mesh._segmentation_preview[0])
     result.save(tmp_path / "preview.saenopy")
     loaded = Result.load(tmp_path / "preview.saenopy")
     np.testing.assert_array_equal(loaded.solvers[0].mesh.cell_boundary_mask, fitted_mask)

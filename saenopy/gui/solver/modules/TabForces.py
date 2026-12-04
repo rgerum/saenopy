@@ -51,6 +51,8 @@ class TabForces(TabModule):
                 self.vtk_toolbar = VTK_Toolbar(self.plotter, self.update_display, center=True,
                                                shared_properties=self.parent.shared_properties,
                                                traction_controls=True).addToLayout()
+                self.vtk_toolbar.use_surface.button.setToolTip(
+                    "Cycle the segmentation through off, points, and surface.")
                 with QtShortCuts.QHBoxLayout() as options:
                     self.traction_component = QtShortCuts.QInputChoice(
                         None, "", "magnitude", values=["magnitude", "normal", "tangential"],
@@ -146,6 +148,16 @@ class TabForces(TabModule):
                 cam_pos = self.plotter.camera_position
             CamPos.cam_pos_initialized = True
             mesh = M.mesh
+            has_interface = (getattr(mesh, "_segmentation_preview", None) is not None
+                             or mesh.surface_tractions is not None)
+            if has_interface:
+                tooltip = "Cycle the segmentation through off, points, and surface."
+            else:
+                tooltip = "Toggle the segmentation points. Use Preview segmentation to generate a surface."
+                if toolbar.use_surface.value() == 2:
+                    toolbar.use_surface.setValue(0)
+            toolbar.use_surface.button.setToolTip(tooltip)
+            segmentation_view = ("off", "points", "surface")[toolbar.use_surface.value()]
             # Pending refits retain fields for warm starts, not for display as
             # current forces. Live snapshots can precede the first fit record.
             has_fit = (M.regularisation_results is not None
@@ -179,7 +191,6 @@ class TabForces(TabModule):
                 fmag = np.linalg.norm(M.mesh.forces, axis=1)
                 has_forces = bool(np.any(np.isfinite(fmag)) and np.nanmax(fmag) > 0)
 
-            show_surface = self.vtk_toolbar.use_surface.value()
             if has_forces:
                 if M.mesh.regularisation_mask is not None:
                     f = -M.mesh.forces * M.mesh.regularisation_mask[:, None]
@@ -193,14 +204,16 @@ class TabForces(TabModule):
                                 scalebar_max=self.vtk_toolbar.getScaleMax(), show_nan=self.vtk_toolbar.use_nans.value(),
                                 display_image=display_image, show_grid=self.vtk_toolbar.show_grid.value(),
                                 stack_shape=stack_shape, log_scale=self.vtk_toolbar.use_log.value(),
-                                show_surface=show_surface)
+                                segmentation_view=segmentation_view)
             else:
-                mesh_bounds = (mesh.nodes.min(axis=0) * 1e6, mesh.nodes.max(axis=0) * 1e6) if show_tractions else None
+                mesh_bounds = None
+                if show_tractions or segmentation_view == "surface":
+                    mesh_bounds = (mesh.nodes.min(axis=0) * 1e6, mesh.nodes.max(axis=0) * 1e6)
                 showVectorField(self.plotter, M.mesh, None, "forces",
                                 display_image=display_image,
                                 colormap2=self.vtk_toolbar.colormap_chooser2.value(),
                                 show_grid=self.vtk_toolbar.show_grid.value(),
-                                stack_shape=stack_shape, stack_min_max=mesh_bounds, show_surface=show_surface,
+                                stack_shape=stack_shape, stack_min_max=mesh_bounds, segmentation_view=segmentation_view,
                                 traction_component=self.traction_component.value() if show_tractions else None,
                                 traction_on_nodes=self.traction_geometry.value() == "points")
             if cam_pos is not None:

@@ -53,7 +53,7 @@ def getVectorFieldImage(self, use_fixed_contrast_if_available=False, use_2D=Fals
         display_image = None
     return display_image
 
-def _draw_surface_nodes(plotter, obj, show_surface):
+def _draw_surface_nodes(plotter, obj, show_surface, *, show_preview_mesh=True):
     """Draw the surface-regularization nodes (``obj.cell_boundary_mask``) as solid
     cyan SPHERES, or remove them. Called from INSIDE showVectorField so it shares the
     same (deferred) render as the NaN dots -- that is why an earlier post-hoc overlay
@@ -70,9 +70,10 @@ def _draw_surface_nodes(plotter, obj, show_surface):
     mask = getattr(obj, "cell_boundary_mask", None)
     if preview is not None:
         vertices, faces, mask = preview  # micrometres, same centered frame as FE nodes
-        triangles = np.column_stack((np.full(len(faces), 3), faces)).ravel()
-        plotter.add_mesh(pv.PolyData(vertices, triangles), color="cyan", opacity=.22,
-                         show_scalar_bar=False, name="segmentation_surface", render=False)
+        if show_preview_mesh:
+            triangles = np.column_stack((np.full(len(faces), 3), faces)).ravel()
+            plotter.add_mesh(pv.PolyData(vertices, triangles), color="cyan", opacity=.22,
+                             show_scalar_bar=False, name="segmentation_surface", render=False)
     if mask is None:
         return
     mask = np.asarray(mask, dtype=bool)
@@ -93,9 +94,22 @@ def _draw_surface_nodes(plotter, obj, show_surface):
                      name="surface_nodes", render=False)
 
 
-def _draw_surface_tractions(plotter, data, component, *, nodes_m=None, show_interface=False):
+def _draw_segmentation_surface(plotter, obj, *, use_preview):
+    preview = getattr(obj, "_segmentation_preview", None) if use_preview else None
+    data = getattr(obj, "surface_tractions", None)
+    if preview is not None:
+        vertices_um, faces, _ = preview
+    elif data is not None:
+        vertices_um, faces = data["vertices_m"] * 1e6, data["faces"]
+    else:
+        return
+    surface = pv.PolyData.from_regular_faces(vertices_um, faces)
+    plotter.add_mesh(surface, color="lightgray", opacity=.18, lighting=False, show_scalar_bar=False,
+                     name="segmentation_surface", render=False)
+
+
+def _draw_surface_tractions(plotter, data, component, *, nodes_m=None):
     plotter.renderer.remove_actor("surface_tractions", render=False)
-    plotter.renderer.remove_actor("traction_interface", render=False)
     if data is None or component is None:
         return
     if component == "normal":
@@ -129,10 +143,6 @@ def _draw_surface_tractions(plotter, data, component, *, nodes_m=None, show_inte
         points = pv.PolyData(nodes_m[data["source_nodes"]] * 1e6)
         points.point_data["traction"] = values[data["source_faces"]]
         plotter.add_mesh(points, point_size=8, render_points_as_spheres=True, **mesh_options)
-        if show_interface:
-            surface = pv.PolyData.from_regular_faces(data["vertices_m"] * 1e6, data["faces"])
-            plotter.add_mesh(surface, color="lightgray", opacity=.18, show_scalar_bar=False,
-                             name="traction_interface", render=False)
     else:
         surface = pv.PolyData.from_regular_faces(data["vertices_m"] * 1e6, data["faces"])
         surface.cell_data["traction"] = values
@@ -165,7 +175,8 @@ def showVectorField2(self, M, points_name):
 def showVectorField(plotter: QtInteractor, obj: Solver, field: np.ndarray, name: str, center=None, center_color="m", show_nan=True, stack_shape=None,
                     show_all_points=False, factor=.1, scalebar_max=None, display_image=None, show_grid=True,
                     colormap="turbo", colormap2=None, stack_min_max=None, arrow_opacity=1, skip=1, log_scale=False,
-                    show_surface=False, *, traction_component=None, traction_on_nodes=False):
+                    show_surface=False, *, traction_component=None, traction_on_nodes=False,
+                    segmentation_view=None):
     # ensure that the image is either with color channels or no channels
     if (display_image is not None) and (display_image[0].shape[2] == 1):
         display_image[0] = display_image[0][:, :, 0]
@@ -305,11 +316,14 @@ def showVectorField(plotter: QtInteractor, obj: Solver, field: np.ndarray, name:
             plotter.remove_actor("image_mesh")
 
         # surface-regularization nodes (drawn here so they share the deferred render)
-        _draw_surface_nodes(plotter, obj, show_surface and traction_component is None)
+        show_nodes = show_surface if segmentation_view is None else segmentation_view == "points"
+        _draw_surface_nodes(plotter, obj, show_nodes and traction_component is None,
+                            show_preview_mesh=segmentation_view is None)
+        if segmentation_view == "surface" and (traction_component is None or traction_on_nodes):
+            _draw_segmentation_surface(plotter, obj, use_preview=traction_component is None)
         if traction_component is not None or "surface_tractions" in plotter.actors:
             _draw_surface_tractions(plotter, getattr(obj, "surface_tractions", None), traction_component,
-                                    nodes_m=obj.nodes if traction_component and traction_on_nodes else None,
-                                    show_interface=show_surface)
+                                    nodes_m=obj.nodes if traction_component and traction_on_nodes else None)
 
         plotter.remove_bounds_axes()
 

@@ -136,6 +136,7 @@ def test_traction_view_switches_fields_and_hides_on_legacy_frame(gui_window):
     for solver in result.solvers:
         solver.regularisation_results = np.ones((2, 3))
         solver.mesh.forces[:] = 1e-10
+        solver.mesh.cell_boundary_mask = np.array([True, True, False, False])
     result.solvers[0].mesh.surface_tractions = dict(
         vertices_m=np.array([[0, 0, 0], [1, 0, 0], [0, 1, 0]]) * 1e-6,
         faces=np.array([[0, 1, 2]]), traction_pa=np.array([[2., 0, -3.]]),
@@ -154,6 +155,20 @@ def test_traction_view_switches_fields_and_hides_on_legacy_frame(gui_window):
     assert not toolbar.use_tractions.isHidden()
     assert "surface_tractions" not in viewer.plotter.actors
     assert viewer.traction_geometry.value() == "points"
+    toolbar.use_surface.button.click()
+    assert toolbar.use_surface.value() == 1
+    assert "surface_nodes" in viewer.plotter.actors
+    assert "segmentation_surface" not in viewer.plotter.actors
+    toolbar.use_surface.button.click()
+    assert toolbar.use_surface.value() == 2
+    assert "surface_nodes" not in viewer.plotter.actors
+    interface = viewer.plotter.actors["segmentation_surface"].mapper.GetInput()
+    assert interface.GetNumberOfCells() == 1
+    np.testing.assert_allclose(interface.GetPoint(1), [1., 0., 0.])
+    assert "arrows" in viewer.plotter.actors and "border" in viewer.plotter.actors
+    toolbar.use_surface.button.click()
+    assert toolbar.use_surface.value() == 0
+    assert "segmentation_surface" not in viewer.plotter.actors
     for component, label, expected in (
             ("magnitude", "Traction magnitude (Pa)", np.sqrt(13)),
             ("normal", "Normal traction (Pa)", -3.),
@@ -179,10 +194,10 @@ def test_traction_view_switches_fields_and_hides_on_legacy_frame(gui_window):
             assert rgb[0, 2] > rgb[0, 0] and rgb[-1, 0] > rgb[-1, 2]
         assert "border" in viewer.plotter.actors
         assert "arrows" not in viewer.plotter.actors
-    toolbar.use_surface.setValue(True, send_signal=True)
-    assert "traction_interface" in viewer.plotter.actors
+    toolbar.use_surface.setValue(2, send_signal=True)
+    assert "segmentation_surface" in viewer.plotter.actors
     viewer.traction_geometry.setValue("surface", send_signal=True)
-    assert "traction_interface" not in viewer.plotter.actors
+    assert "segmentation_surface" not in viewer.plotter.actors
     actor = viewer.plotter.actors["surface_tractions"]
     assert actor.GetMapper().GetInput().GetCellData().GetScalars().GetTuple1(0) == 2.
     # The dropdown and the button share the same position in the cycle.
@@ -195,6 +210,12 @@ def test_traction_view_switches_fields_and_hides_on_legacy_frame(gui_window):
     assert viewer.traction_component.isHidden()
     assert viewer.traction_geometry.isHidden()
     assert "surface_tractions" not in viewer.plotter.actors
+    assert toolbar.use_surface.value() == 0
+    toolbar.use_surface.button.click()
+    assert "surface_nodes" in viewer.plotter.actors
+    toolbar.use_surface.button.click()
+    assert toolbar.use_surface.value() == 0
+    assert "segmentation_surface" not in viewer.plotter.actors
     assert "border" in viewer.plotter.actors
     viewer.t_slider.setValue(0)
     assert not toolbar.use_tractions.isHidden()
