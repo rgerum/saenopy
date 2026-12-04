@@ -89,13 +89,21 @@ def test_fit_attaches_tractions_without_changing_force_solution_and_roundtrips(t
     data = solver.mesh.surface_tractions
     assert data is not None
     result.clear_cache(0)
-    result.save(tmp_path / "tractions.saenopy")
-    loaded = Result.load(tmp_path / "tractions.saenopy")
+    path = tmp_path / "tractions.saenopy"
+    result.save(path)
+    with np.load(path, allow_pickle=False) as archive:
+        assert archive["___save_version__"].item() == "1.10"
+    loaded = Result.load(path)
     for key in data:
         np.testing.assert_array_equal(loaded.solvers[0].mesh.surface_tractions[key], data[key])
     fit_result(loaded, parameters=dict(surface=False))
     assert loaded.solvers[0].mesh.surface_tractions is None
     assert "surface_tractions" not in loaded.solvers[0].mesh.to_dict()
+    loaded.save(path)
+    with np.load(path, allow_pickle=False) as archive:
+        assert archive["___save_version__"].item() == "1.9"
+        assert not any(key.startswith("solvers/0/mesh/surface_tractions") for key in archive.files)
+    assert Result.load(path).solvers[0].mesh.surface_tractions is None
 
 
 def test_legacy_postprocessing_reuses_saved_threshold(monkeypatch):

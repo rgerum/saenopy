@@ -2,7 +2,13 @@ import pyvista as pv
 from pyvistaqt import QtInteractor
 import numpy as np
 import matplotlib.pyplot as plt
+from matplotlib.colors import LinearSegmentedColormap
 from saenopy.solver import Solver
+
+
+NORMAL_TRACTION_CMAP = LinearSegmentedColormap.from_list(
+    "signed_normal_traction", ["#428ac1", "#3b6594", "#2f3542", "#97535c", "#cb6254"]
+)
 
 
 def getVectorFieldImage(self, use_fixed_contrast_if_available=False, use_2D=False):
@@ -94,7 +100,7 @@ def _draw_surface_tractions(plotter, data, component, *, nodes_m=None, show_inte
         return
     if component == "normal":
         values = data["normal_traction_pa"]
-        title, colormap = "Normal traction (Pa)", "coolwarm"
+        title, colormap = "Normal traction (Pa)", NORMAL_TRACTION_CMAP
         maximum = float(np.nanmax(np.abs(values))) or 1.0
         limits = (-maximum, maximum)
     else:

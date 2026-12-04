@@ -335,6 +335,7 @@ class Result(Saveable):
                            '___save_name__', '___save_version__']
     ___save_name__ = "Result"
     ___save_version__ = "1.9"
+    _traction_save_version = "1.10"
     output: str = None
     state: bool = False
 
@@ -352,6 +353,15 @@ class Result(Saveable):
     material_parameters: MaterialParametersDict = None
     solve_parameters: SolveParametersDict = None
     solvers: List[Solver] = None
+
+    def to_dict(self):
+        data = super().to_dict()
+        has_tractions = any(solver is not None and solver.mesh.surface_tractions is not None
+                            for solver in (self.solvers or ()))
+        # Older readers reject unknown mesh fields. Only results that contain
+        # the new field need to advertise the newer file format.
+        data["___save_version__"] = self._traction_save_version if has_tractions else type(self).___save_version__
+        return data
 
     @classmethod
     def from_dict(cls, data_dict):  # pragma: no cover
@@ -371,7 +381,7 @@ class Result(Saveable):
         def version():
             return tuple(int(part) for part in str(data_dict["___save_version__"]).split("."))
 
-        if version() > (1, 9):
+        if version() > tuple(map(int, cls._traction_save_version.split("."))):
             raise ValueError("This .saenopy file needs a newer Saenopy version.")
 
         def apply_rename(obj_data, rename):

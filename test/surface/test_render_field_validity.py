@@ -174,6 +174,9 @@ def test_traction_view_switches_fields_and_hides_on_legacy_frame(gui_window):
         if component == "normal":
             assert opacity[0] == 255
             np.testing.assert_array_equal(opacity, opacity[::-1])
+            rgb = np.asarray(actor.mapper.lookup_table.values)[:, :3]
+            assert np.max(rgb[near_zero]) < 100
+            assert rgb[0, 2] > rgb[0, 0] and rgb[-1, 0] > rgb[-1, 2]
         assert "border" in viewer.plotter.actors
         assert "arrows" not in viewer.plotter.actors
     toolbar.use_surface.setValue(True, send_signal=True)
