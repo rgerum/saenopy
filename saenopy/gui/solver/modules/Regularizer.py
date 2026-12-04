@@ -447,7 +447,7 @@ class Regularizer(PipelineModule):
                 f"threshold {used:.1f} → {int(mask.sum())} surface nodes "
                 f"({mask.mean() * 100:.1f}%)\n{status}")
             viewer = self.parent.tab5
-            viewer.show_tractions.setValue(False)
+            viewer.vtk_toolbar.use_tractions.setValue(False)
             viewer.vtk_toolbar.use_surface.setValue(True)
             self.parent.result_changed.emit(self.result)
             self.parent.tabs.setCurrentWidget(viewer.tab.parent())

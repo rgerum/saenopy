@@ -32,7 +32,7 @@ vtk_toolbars = []
 class VTK_Toolbar(QtWidgets.QWidget):
     theme_values = theme_values
 
-    def __init__(self, plotter: BasePlotter, update_display, scalbar_type="deformation", center=False, z_slider=None, channels=None, shared_properties=None):
+    def __init__(self, plotter: BasePlotter, update_display, scalbar_type="deformation", center=False, z_slider=None, channels=None, shared_properties=None, traction_controls=False):
         super().__init__()
         if shared_properties is None:
             shared_properties = NullSharedProperties()
@@ -125,6 +125,11 @@ class VTK_Toolbar(QtWidgets.QWidget):
             if self.is_force_plot:
                 self.use_log = QtShortCuts.QInputBool(None, "log", value=True, tooltip="Display arrow length and color in logarithmic scale.")
                 self.use_log.valueChanged.connect(self.update_display)
+
+            if traction_controls:
+                self.use_tractions = QtShortCuts.QInputBool(None, "", False, icon=["Tractions", "Tractions"])
+                self.use_tractions.setEnabled(False)
+                self.use_tractions.valueChanged.connect(self.update_display)
 
             self.use_nans.valueChanged.connect(self.update_display)
             self.show_grid = QtShortCuts.QInputBool(None, "", True,

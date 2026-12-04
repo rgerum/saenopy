@@ -87,11 +87,11 @@ def _draw_surface_nodes(plotter, obj, show_surface):
                      name="surface_nodes", render=False)
 
 
-def _draw_surface_tractions(plotter, data, component):
+def _draw_surface_tractions(plotter, data, component, *, nodes_m=None, show_interface=False):
     plotter.renderer.remove_actor("surface_tractions", render=False)
+    plotter.renderer.remove_actor("traction_interface", render=False)
     if data is None or component is None:
         return
-    surface = pv.PolyData.from_regular_faces(data["vertices_m"] * 1e6, data["faces"])
     if component == "normal":
         values = data["normal_traction_pa"]
         title, colormap = "Normal traction (Pa)", "coolwarm"
@@ -106,11 +106,24 @@ def _draw_surface_tractions(plotter, data, component):
             title = "Traction magnitude (Pa)"
         colormap = "viridis"
         limits = (0, float(np.nanmax(values)) or 1.0)
-    surface.cell_data["traction"] = values
-    plotter.add_mesh(surface, scalars="traction", cmap=colormap, clim=limits, nan_color="lightgray",
-                     lighting=False, scalar_bar_args={"title": title, "fmt": "%.3g",
-                                                       "width": .65, "position_x": .175},
-                     name="surface_tractions", render=False)
+    mesh_options = dict(scalars="traction", cmap=colormap, clim=limits, nan_color="lightgray",
+                        lighting=False, scalar_bar_args={"title": title, "fmt": "%.3g",
+                                                         "width": .65, "position_x": .175},
+                        name="surface_tractions", render=False)
+    if nodes_m is not None:
+        # FEM nodes visualize their projected triangle's value in Pa. Nodes
+        # sharing a patch repeat its traction without adding force again.
+        points = pv.PolyData(nodes_m[data["source_nodes"]] * 1e6)
+        points.point_data["traction"] = values[data["source_faces"]]
+        plotter.add_mesh(points, point_size=8, render_points_as_spheres=True, **mesh_options)
+        if show_interface:
+            surface = pv.PolyData.from_regular_faces(data["vertices_m"] * 1e6, data["faces"])
+            plotter.add_mesh(surface, color="lightgray", opacity=.18, show_scalar_bar=False,
+                             name="traction_interface", render=False)
+    else:
+        surface = pv.PolyData.from_regular_faces(data["vertices_m"] * 1e6, data["faces"])
+        surface.cell_data["traction"] = values
+        plotter.add_mesh(surface, **mesh_options)
 
 
 def showVectorField2(self, M, points_name):
@@ -139,7 +152,7 @@ def showVectorField2(self, M, points_name):
 def showVectorField(plotter: QtInteractor, obj: Solver, field: np.ndarray, name: str, center=None, center_color="m", show_nan=True, stack_shape=None,
                     show_all_points=False, factor=.1, scalebar_max=None, display_image=None, show_grid=True,
                     colormap="turbo", colormap2=None, stack_min_max=None, arrow_opacity=1, skip=1, log_scale=False,
-                    show_surface=False, traction_component=None):
+                    show_surface=False, traction_component=None, traction_on_nodes=False):
     # ensure that the image is either with color channels or no channels
     if (display_image is not None) and (display_image[0].shape[2] == 1):
         display_image[0] = display_image[0][:, :, 0]
@@ -280,7 +293,9 @@ def showVectorField(plotter: QtInteractor, obj: Solver, field: np.ndarray, name:
 
         # surface-regularization nodes (drawn here so they share the deferred render)
         _draw_surface_nodes(plotter, obj, show_surface and traction_component is None)
-        _draw_surface_tractions(plotter, getattr(obj, "surface_tractions", None), traction_component)
+        _draw_surface_tractions(plotter, getattr(obj, "surface_tractions", None), traction_component,
+                                nodes_m=obj.nodes if traction_component and traction_on_nodes else None,
+                                show_interface=show_surface)
 
         plotter.remove_bounds_axes()
 

@@ -49,22 +49,24 @@ class TabForces(TabModule):
                     parent.shared_properties.add_property("z_slider", self)
 
                 self.vtk_toolbar = VTK_Toolbar(self.plotter, self.update_display, center=True,
-                                               shared_properties=self.parent.shared_properties).addToLayout()
-                with QtShortCuts.QHBoxLayout():
-                    self.show_tractions = QtShortCuts.QInputBool(
-                        None, "Show tractions", False, group=False,
-                        tooltip="Color the fitted segmentation surface in Pa. Gray faces have no assigned traction.")
+                                               shared_properties=self.parent.shared_properties,
+                                               traction_controls=True).addToLayout()
+                with QtShortCuts.QHBoxLayout() as options:
                     self.traction_component = QtShortCuts.QInputChoice(
                         None, "", "magnitude", values=["magnitude", "normal", "tangential"],
-                        value_names=["Magnitude", "Normal (signed)", "Tangential magnitude"])
-                    self.traction_component.setEnabled(False)
-                self.show_tractions.setEnabled(False)
+                        value_names=["Magnitude", "Normal (signed)", "Tangential"],
+                        tooltip="Select the traction component shown in Pa.")
+                    self.traction_geometry = QtShortCuts.QInputChoice(
+                        None, "", "points", values=["points", "surface"], value_names=["Points", "Surface"],
+                        tooltip="Color the contributing FEM nodes or the segmentation triangles.")
+                    options.addStretch()
 
                 self.t_slider = QTimeSlider(connected=self.update_display).addToLayout()
                 self.tab.parent().t_slider = self.t_slider
                 self.parent.t_slider = self.t_slider
-                self.show_tractions.valueChanged.connect(self.update_display)
-                self.traction_component.valueChanged.connect(self.update_display)
+                for control in (self.traction_component, self.traction_geometry):
+                    control.setVisible(False)
+                    control.valueChanged.connect(self.update_display)
 
     def z_slider_value_changed(self):
         self.update_display()
@@ -120,12 +122,14 @@ class TabForces(TabModule):
         M = displayed_solver(self.result, self.t_slider.value()) if available else None
         has_tractions = (M is not None and M.regularisation_results is not None
                          and M.mesh.surface_tractions is not None)
-        self.show_tractions.setEnabled(has_tractions)
-        self.show_tractions.setToolTip(
-            "Color the fitted segmentation surface in Pa. Gray faces have no assigned traction."
+        toolbar = self.vtk_toolbar
+        toolbar.use_tractions.setEnabled(has_tractions)
+        toolbar.use_tractions.button.setToolTip(
+            "Show tractions in Pa. FEM points inherit the value on their projected triangle."
             if has_tractions else "This frame has no saved surface tractions.")
-        show_tractions = has_tractions and self.show_tractions.value()
-        self.traction_component.setEnabled(show_tractions)
+        show_tractions = has_tractions and toolbar.use_tractions.value()
+        self.traction_component.setVisible(show_tractions)
+        self.traction_geometry.setVisible(show_tractions)
         if M is not None:
             cam_pos = None
             if self.plotter.camera_position is not None and CamPos.cam_pos_initialized is True:
@@ -186,7 +190,8 @@ class TabForces(TabModule):
                                 colormap2=self.vtk_toolbar.colormap_chooser2.value(),
                                 show_grid=self.vtk_toolbar.show_grid.value(),
                                 stack_shape=stack_shape, show_surface=show_surface,
-                                traction_component=self.traction_component.value() if show_tractions else None)
+                                traction_component=self.traction_component.value() if show_tractions else None,
+                                traction_on_nodes=self.traction_geometry.value() == "points")
             if cam_pos is not None:
                 self.plotter.camera_position = cam_pos
         else:

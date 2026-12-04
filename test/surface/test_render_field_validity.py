@@ -137,16 +137,19 @@ def test_traction_view_switches_fields_and_hides_on_legacy_frame(gui_window):
         vertices_m=np.array([[0, 0, 0], [1, 0, 0], [0, 1, 0]]) * 1e-6,
         faces=np.array([[0, 1, 2]]), traction_pa=np.array([[2., 0, -3.]]),
         normal_traction_pa=np.array([-3.]), tangential_magnitude_pa=np.array([2.]),
+        source_nodes=np.array([1, 2]), source_faces=np.array([0, 0]),
     )
     viewer = gui_window.tab5
+    toolbar = viewer.vtk_toolbar
     viewer.setResult(result)
     viewer.t_slider.setRange(0, 1)
     viewer.t_slider.setValue(0)
     viewer.current_tab_selected = True
     viewer.update_display()
-    assert viewer.show_tractions.isEnabled()
+    assert toolbar.use_tractions.isEnabled()
     assert "surface_tractions" not in viewer.plotter.actors
-    viewer.show_tractions.setValue(True, send_signal=True)
+    toolbar.use_tractions.setValue(True, send_signal=True)
+    assert viewer.traction_geometry.value() == "points"
     for component, label, expected in (
             ("magnitude", "Traction magnitude (Pa)", np.sqrt(13)),
             ("normal", "Normal traction (Pa)", -3.),
@@ -154,14 +157,24 @@ def test_traction_view_switches_fields_and_hides_on_legacy_frame(gui_window):
         viewer.traction_component.setValue(component, send_signal=True)
         assert list(viewer.plotter.scalar_bars.keys()) == [label]
         actor = viewer.plotter.actors["surface_tractions"]
-        assert actor.GetMapper().GetInput().GetCellData().GetScalars().GetTuple1(0) == expected
+        points = actor.GetMapper().GetInput()
+        assert points.GetNumberOfPoints() == 2
+        np.testing.assert_allclose(points.GetPoint(0), result.solvers[0].mesh.nodes[1] * 1e6)
+        assert points.GetPointData().GetScalars().GetTuple1(0) == expected
+        assert points.GetPointData().GetScalars().GetTuple1(1) == expected
         assert "arrows" not in viewer.plotter.actors
+    toolbar.use_surface.setValue(True, send_signal=True)
+    assert "traction_interface" in viewer.plotter.actors
+    viewer.traction_geometry.setValue("surface", send_signal=True)
+    assert "traction_interface" not in viewer.plotter.actors
+    actor = viewer.plotter.actors["surface_tractions"]
+    assert actor.GetMapper().GetInput().GetCellData().GetScalars().GetTuple1(0) == 2.
     viewer.t_slider.setValue(1)
-    assert not viewer.show_tractions.isEnabled()
+    assert not toolbar.use_tractions.isEnabled()
     assert "surface_tractions" not in viewer.plotter.actors
     viewer.t_slider.setValue(0)
-    assert viewer.show_tractions.isEnabled()
+    assert toolbar.use_tractions.isEnabled()
     assert "surface_tractions" in viewer.plotter.actors
-    viewer.show_tractions.setValue(False, send_signal=True)
+    toolbar.use_tractions.setValue(False, send_signal=True)
     assert "surface_tractions" not in viewer.plotter.actors
     assert "arrows" in viewer.plotter.actors
