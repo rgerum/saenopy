@@ -130,12 +130,13 @@ def test_forces_require_completed_or_current_live_evidence(gui_window, monkeypat
 
 
 def test_traction_view_switches_fields_and_hides_on_legacy_frame(gui_window):
-    result = series_result(2)
+    result = series_result(3)
     stack = SimpleNamespace(shape=(16, 16, 16), voxel_size=(1., 1., 1.), channels=["matrix"])
-    result.stacks = [stack, stack]
+    result.stacks = [stack, stack, stack]
     for solver in result.solvers:
         solver.regularisation_results = np.ones((2, 3))
         solver.mesh.forces[:] = 1e-10
+    for solver in result.solvers[:2]:
         solver.mesh.cell_boundary_mask = np.array([True, True, False, False])
     result.solvers[0].mesh.surface_tractions = dict(
         vertices_m=np.array([[0, 0, 0], [1, 0, 0], [0, 1, 0]]) * 1e-6,
@@ -148,19 +149,29 @@ def test_traction_view_switches_fields_and_hides_on_legacy_frame(gui_window):
     toolbar.show_image.setValue(0)
     toolbar.show_grid.setValue(2)
     viewer.setResult(result)
-    assert viewer.t_slider.t_slider.maximum() == 1
+    assert viewer.t_slider.t_slider.maximum() == 2
     viewer.t_slider.setValue(0)
     viewer.current_tab_selected = True
     viewer.update_display()
     assert not toolbar.use_tractions.isHidden()
+    assert not toolbar.use_surface.isHidden()
+    seg_button = toolbar.use_surface.button
+    seg_width = seg_button.width()
+    traction_button = toolbar.use_tractions.button
+    traction_width = traction_button.width()
+    assert seg_button.text() == "Seg."
+    assert seg_button.minimumWidth() == seg_button.maximumWidth() == seg_width
+    assert traction_button.minimumWidth() == traction_button.maximumWidth() == traction_width
     assert "surface_tractions" not in viewer.plotter.actors
     assert viewer.traction_geometry.value() == "points"
     toolbar.use_surface.button.click()
     assert toolbar.use_surface.value() == 1
+    assert seg_button.text() == "Seg." and seg_button.width() == seg_width
     assert "surface_nodes" in viewer.plotter.actors
     assert "segmentation_surface" not in viewer.plotter.actors
     toolbar.use_surface.button.click()
     assert toolbar.use_surface.value() == 2
+    assert seg_button.text() == "Seg." and seg_button.width() == seg_width
     assert "surface_nodes" not in viewer.plotter.actors
     interface = viewer.plotter.actors["segmentation_surface"].mapper.GetInput()
     assert interface.GetNumberOfCells() == 1
@@ -174,6 +185,7 @@ def test_traction_view_switches_fields_and_hides_on_legacy_frame(gui_window):
             ("normal", "Normal traction (Pa)", -3.),
             ("tangential", "Tangential traction (Pa)", 2.)):
         toolbar.use_tractions.button.click()
+        assert traction_button.width() == traction_width
         assert viewer.traction_component.value() == component
         assert toolbar.use_tractions.button.isChecked()
         assert list(viewer.plotter.scalar_bars.keys()) == [label]
@@ -207,6 +219,7 @@ def test_traction_view_switches_fields_and_hides_on_legacy_frame(gui_window):
     assert viewer.traction_component.value() == "tangential"
     viewer.t_slider.setValue(1)
     assert toolbar.use_tractions.isHidden()
+    assert not toolbar.use_surface.isHidden()
     assert viewer.traction_component.isHidden()
     assert viewer.traction_geometry.isHidden()
     assert "surface_tractions" not in viewer.plotter.actors
@@ -217,6 +230,9 @@ def test_traction_view_switches_fields_and_hides_on_legacy_frame(gui_window):
     assert toolbar.use_surface.value() == 0
     assert "segmentation_surface" not in viewer.plotter.actors
     assert "border" in viewer.plotter.actors
+    viewer.t_slider.setValue(2)
+    assert toolbar.use_surface.isHidden() and toolbar.use_tractions.isHidden()
+    assert "arrows" in viewer.plotter.actors and "border" in viewer.plotter.actors
     viewer.t_slider.setValue(0)
     assert not toolbar.use_tractions.isHidden()
     assert "surface_tractions" in viewer.plotter.actors

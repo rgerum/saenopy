@@ -113,8 +113,7 @@ class VTK_Toolbar(QtWidgets.QWidget):
             ], group=False, tooltip="Display nodes which do not have values associated as gray dots.")
 
             if traction_controls:
-                self.use_surface = QtShortCuts.QInputBool(
-                    None, "", 0, icon=["Seg.", "Seg. points", "Seg. surface"])
+                self.use_surface = QtShortCuts.QInputBool(None, "", 0, icon=["Seg."] * 3)
             else:
                 self.use_surface = QtShortCuts.QInputBool(
                     None, "seg.", value=False, group=False,
@@ -132,7 +131,10 @@ class VTK_Toolbar(QtWidgets.QWidget):
                 self.use_tractions = QtShortCuts.QInputBool(None, "", 0, icon=["Tractions"] * 4)
                 self.use_tractions.button.setToolTip(
                     "Cycle through traction magnitude, signed normal, tangential magnitude, and off.")
-                self.use_tractions.hide()
+                for control in (self.use_surface, self.use_tractions):
+                    button = control.button
+                    button.setFixedWidth(button.fontMetrics().horizontalAdvance(button.text()) + 16)
+                    control.hide()
 
             self.use_nans.valueChanged.connect(self.update_display)
             self.show_grid = QtShortCuts.QInputBool(None, "", True,

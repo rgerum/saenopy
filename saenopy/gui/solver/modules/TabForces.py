@@ -51,8 +51,6 @@ class TabForces(TabModule):
                 self.vtk_toolbar = VTK_Toolbar(self.plotter, self.update_display, center=True,
                                                shared_properties=self.parent.shared_properties,
                                                traction_controls=True).addToLayout()
-                self.vtk_toolbar.use_surface.button.setToolTip(
-                    "Cycle the segmentation through off, points, and surface.")
                 with QtShortCuts.QHBoxLayout() as options:
                     self.traction_component = QtShortCuts.QInputChoice(
                         None, "", "magnitude", values=["magnitude", "normal", "tangential"],
@@ -135,9 +133,14 @@ class TabForces(TabModule):
 
         available = self.frame_available(self.result, self.t_slider.value())
         M = displayed_solver(self.result, self.t_slider.value()) if available else None
-        has_tractions = (M is not None and M.regularisation_results is not None
-                         and M.mesh.surface_tractions is not None)
+        mesh = getattr(M, "mesh", None)
+        traction_data = getattr(mesh, "surface_tractions", None)
+        has_tractions = traction_data is not None and M.regularisation_results is not None
+        has_interface = traction_data is not None or getattr(mesh, "_segmentation_preview", None) is not None
+        surface_mask = getattr(mesh, "cell_boundary_mask", None)
+        has_segmentation = has_interface or (surface_mask is not None and bool(surface_mask.any()))
         toolbar = self.vtk_toolbar
+        toolbar.use_surface.setVisible(has_segmentation)
         toolbar.use_tractions.setVisible(has_tractions)
         show_tractions = has_tractions and toolbar.use_tractions.value()
         self.traction_component.setVisible(show_tractions)
@@ -147,17 +150,18 @@ class TabForces(TabModule):
             if self.plotter.camera_position is not None and CamPos.cam_pos_initialized is True:
                 cam_pos = self.plotter.camera_position
             CamPos.cam_pos_initialized = True
-            mesh = M.mesh
-            has_interface = (getattr(mesh, "_segmentation_preview", None) is not None
-                             or mesh.surface_tractions is not None)
+            mode = toolbar.use_surface.value() if has_segmentation else 0
             if has_interface:
-                tooltip = "Cycle the segmentation through off, points, and surface."
+                tooltip = ("Segmentation hidden. Click to show the FEM nodes.",
+                           "FEM nodes shown. Click to show the segmented surface.",
+                           "Segmented surface shown. Click to hide it.")[mode]
             else:
                 tooltip = "Toggle the segmentation points. Use Preview segmentation to generate a surface."
-                if toolbar.use_surface.value() == 2:
+                if mode == 2:
                     toolbar.use_surface.setValue(0)
+                    mode = 0
             toolbar.use_surface.button.setToolTip(tooltip)
-            segmentation_view = ("off", "points", "surface")[toolbar.use_surface.value()]
+            segmentation_view = ("off", "points", "surface")[mode]
             # Pending refits retain fields for warm starts, not for display as
             # current forces. Live snapshots can precede the first fit record.
             has_fit = (M.regularisation_results is not None
