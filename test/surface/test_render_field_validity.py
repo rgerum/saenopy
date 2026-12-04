@@ -1,5 +1,6 @@
 """Pending force fields and missing measurements must remain distinguishable."""
 import importlib
+from copy import copy
 from types import SimpleNamespace
 
 import numpy as np
@@ -155,6 +156,7 @@ def test_traction_view_switches_fields_and_hides_on_legacy_frame(gui_window):
     viewer.current_tab_selected = True
     viewer.update_display()
     assert not toolbar.use_tractions.isHidden()
+    assert toolbar.use_tractions.value() == 0
     assert not toolbar.use_surface.isHidden()
     seg_button = toolbar.use_surface.button
     seg_width = seg_button.width()
@@ -168,16 +170,16 @@ def test_traction_view_switches_fields_and_hides_on_legacy_frame(gui_window):
     toolbar.use_surface.button.click()
     assert toolbar.use_surface.value() == 1
     assert seg_button.text() == "Seg." and seg_button.width() == seg_width
-    assert "surface_nodes" in viewer.plotter.actors
-    assert "segmentation_surface" not in viewer.plotter.actors
-    toolbar.use_surface.button.click()
-    assert toolbar.use_surface.value() == 2
-    assert seg_button.text() == "Seg." and seg_button.width() == seg_width
     assert "surface_nodes" not in viewer.plotter.actors
     interface = viewer.plotter.actors["segmentation_surface"].mapper.GetInput()
     assert interface.GetNumberOfCells() == 2
     np.testing.assert_allclose(interface.GetPoint(1), [1., 0., 0.])
     assert "arrows" in viewer.plotter.actors and "border" in viewer.plotter.actors
+    toolbar.use_surface.button.click()
+    assert toolbar.use_surface.value() == 2
+    assert seg_button.text() == "Seg." and seg_button.width() == seg_width
+    assert "surface_nodes" in viewer.plotter.actors
+    assert "segmentation_surface" not in viewer.plotter.actors
     toolbar.use_surface.button.click()
     assert toolbar.use_surface.value() == 0
     assert "segmentation_surface" not in viewer.plotter.actors
@@ -207,7 +209,7 @@ def test_traction_view_switches_fields_and_hides_on_legacy_frame(gui_window):
             assert rgb[0, 2] > rgb[0, 0] and rgb[-1, 0] > rgb[-1, 2]
         assert "border" in viewer.plotter.actors
         assert "arrows" not in viewer.plotter.actors
-    toolbar.use_surface.setValue(2, send_signal=True)
+    toolbar.use_surface.setValue(1, send_signal=True)
     assert "segmentation_surface" in viewer.plotter.actors
     viewer.traction_geometry.setValue("surface", send_signal=True)
     assert "segmentation_surface" not in viewer.plotter.actors
@@ -227,8 +229,12 @@ def test_traction_view_switches_fields_and_hides_on_legacy_frame(gui_window):
     assert viewer.traction_component.isHidden()
     assert viewer.traction_geometry.isHidden()
     assert "surface_tractions" not in viewer.plotter.actors
+    assert toolbar.use_surface.value() == 2
+    assert "surface_nodes" in viewer.plotter.actors
+    toolbar.use_surface.button.click()
     assert toolbar.use_surface.value() == 0
     toolbar.use_surface.button.click()
+    assert toolbar.use_surface.value() == 2
     assert "surface_nodes" in viewer.plotter.actors
     toolbar.use_surface.button.click()
     assert toolbar.use_surface.value() == 0
@@ -245,6 +251,16 @@ def test_traction_view_switches_fields_and_hides_on_legacy_frame(gui_window):
     assert not toolbar.use_tractions.button.isChecked()
     assert "border" in viewer.plotter.actors
     assert "arrows" in viewer.plotter.actors
+    toolbar.use_tractions.button.click()
+    viewer.setResult(result)
+    assert toolbar.use_tractions.value() == 1
+    assert "surface_tractions" in viewer.plotter.actors
+    viewer.setResult(copy(result))
+    assert toolbar.use_tractions.value() == 0
+    assert "arrows" in viewer.plotter.actors and "surface_tractions" not in viewer.plotter.actors
+    toolbar.use_tractions.button.click()
+    assert viewer.traction_component.value() == "magnitude"
+    assert "surface_tractions" in viewer.plotter.actors and "arrows" not in viewer.plotter.actors
 
 
 @pytest.mark.parametrize("parallel", [False, True])

@@ -111,6 +111,8 @@ class TabForces(TabModule):
         super().resultChanged(result)
 
     def setResult(self, result: Result):
+        if result is not self.result:
+            self.vtk_toolbar.use_tractions.setValue(0)
         super().setResult(result)
         self.update_fit_status()
         if result and result.stacks and result.stacks[0]:
@@ -152,16 +154,16 @@ class TabForces(TabModule):
             CamPos.cam_pos_initialized = True
             mode = toolbar.use_surface.value() if has_segmentation else 0
             if has_interface:
-                tooltip = ("Segmentation hidden. Click to show the FEM nodes.",
-                           "FEM nodes shown. Click to show the segmented surface.",
-                           "Segmented surface shown. Click to hide it.")[mode]
+                tooltip = ("Segmentation hidden. Click to show the segmented surface.",
+                           "Segmented surface shown. Click to show the FEM nodes.",
+                           "FEM nodes shown. Click to hide them.")[mode]
             else:
                 tooltip = "Toggle the segmentation points. Use Preview segmentation to generate a surface."
-                if mode == 2:
-                    toolbar.use_surface.setValue(0)
-                    mode = 0
+                if mode == 1:
+                    mode = 2
+                    toolbar.use_surface.setValue(mode)
             toolbar.use_surface.button.setToolTip(tooltip)
-            segmentation_view = ("off", "points", "surface")[mode]
+            segmentation_view = ("off", "surface", "points")[mode]
             # Pending refits retain fields for warm starts, not for display as
             # current forces. Live snapshots can precede the first fit record.
             has_fit = (M.regularisation_results is not None

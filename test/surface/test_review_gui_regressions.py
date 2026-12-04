@@ -622,7 +622,7 @@ def test_preview_mask_is_transient_used_for_display_and_not_saved(gui_window, mo
     monkeypatch.setattr(gui_window.tab5, "update_display", lambda: None)
     regularizer.preview_segmentation()
     assert "segmentation failed" not in regularizer.input_button_preview_text.text()
-    assert gui_window.tab5.vtk_toolbar.use_surface.value() == 2
+    assert gui_window.tab5.vtk_toolbar.use_surface.value() == 1
     np.testing.assert_array_equal(solver.mesh.cell_boundary_mask, fitted_mask)
     np.testing.assert_array_equal(solver.mesh._segmentation_preview[2], preview_mask)
     assert gui_window.tab5.checkTabEnabled(result)

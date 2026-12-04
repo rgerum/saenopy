@@ -448,7 +448,7 @@ class Regularizer(PipelineModule):
                 f"({mask.mean() * 100:.1f}%)\n{status}")
             viewer = self.parent.tab5
             viewer.vtk_toolbar.use_tractions.setValue(False)
-            viewer.vtk_toolbar.use_surface.setValue(2)
+            viewer.vtk_toolbar.use_surface.setValue(1)
             self.parent.result_changed.emit(self.result)
             self.parent.tabs.setCurrentWidget(viewer.tab.parent())
             viewer.update_display()
