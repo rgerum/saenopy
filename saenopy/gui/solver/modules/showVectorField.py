@@ -129,6 +129,7 @@ def _draw_surface_tractions(plotter, data, component, *, nodes_m=None):
     # Apply opacity through the same linear Pa lookup table for points and
     # faces. Use distance from zero so the signed component fades symmetrically.
     colors = pv.LookupTable(cmap=colormap, scalar_range=limits, nan_color="lightgray")
+    colors.nan_opacity = .18
     levels = np.linspace(*limits, colors.n_values)
     opacity = .06 + .94 * np.clip(np.abs(levels) / (.12 * limits[1]), 0, 1)
     colors.apply_opacity(np.rint(opacity * 255).astype(np.uint8))

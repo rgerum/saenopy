@@ -139,9 +139,10 @@ def test_traction_view_switches_fields_and_hides_on_legacy_frame(gui_window):
     for solver in result.solvers[:2]:
         solver.mesh.cell_boundary_mask = np.array([True, True, False, False])
     result.solvers[0].mesh.surface_tractions = dict(
-        vertices_m=np.array([[0, 0, 0], [1, 0, 0], [0, 1, 0]]) * 1e-6,
-        faces=np.array([[0, 1, 2]]), traction_pa=np.array([[2., 0, -3.]]),
-        normal_traction_pa=np.array([-3.]), tangential_magnitude_pa=np.array([2.]),
+        vertices_m=np.array([[0, 0, 0], [1, 0, 0], [0, 1, 0], [1, 1, 0]]) * 1e-6,
+        faces=np.array([[0, 1, 2], [1, 3, 2]]),
+        traction_pa=np.array([[2., 0, -3.], [np.nan, np.nan, np.nan]]),
+        normal_traction_pa=np.array([-3., np.nan]), tangential_magnitude_pa=np.array([2., np.nan]),
         source_nodes=np.array([1, 2]), source_faces=np.array([0, 0]),
     )
     viewer = gui_window.tab5
@@ -174,7 +175,7 @@ def test_traction_view_switches_fields_and_hides_on_legacy_frame(gui_window):
     assert seg_button.text() == "Seg." and seg_button.width() == seg_width
     assert "surface_nodes" not in viewer.plotter.actors
     interface = viewer.plotter.actors["segmentation_surface"].mapper.GetInput()
-    assert interface.GetNumberOfCells() == 1
+    assert interface.GetNumberOfCells() == 2
     np.testing.assert_allclose(interface.GetPoint(1), [1., 0., 0.])
     assert "arrows" in viewer.plotter.actors and "border" in viewer.plotter.actors
     toolbar.use_surface.button.click()
@@ -211,7 +212,10 @@ def test_traction_view_switches_fields_and_hides_on_legacy_frame(gui_window):
     viewer.traction_geometry.setValue("surface", send_signal=True)
     assert "segmentation_surface" not in viewer.plotter.actors
     actor = viewer.plotter.actors["surface_tractions"]
-    assert actor.GetMapper().GetInput().GetCellData().GetScalars().GetTuple1(0) == 2.
+    traction = actor.GetMapper().GetInput().GetCellData().GetScalars()
+    assert traction.GetTuple1(0) == 2.
+    assert np.isnan(traction.GetTuple1(1))
+    assert actor.mapper.lookup_table.GetNanColor()[3] == pytest.approx(.18, abs=1 / 255)
     # The dropdown and the button share the same position in the cycle.
     viewer.traction_component.setValue("normal", send_signal=True)
     assert toolbar.use_tractions.value() == 2
@@ -241,3 +245,39 @@ def test_traction_view_switches_fields_and_hides_on_legacy_frame(gui_window):
     assert not toolbar.use_tractions.button.isChecked()
     assert "border" in viewer.plotter.actors
     assert "arrows" in viewer.plotter.actors
+
+
+@pytest.mark.parametrize("parallel", [False, True])
+def test_fitted_and_forces_share_zoom_and_fem_box(gui_window, parallel):
+    result = example_result()
+    solver = result.solvers[0]
+    solver.regularisation_results = np.ones((2, 3))
+    solver.mesh.forces[:] = 1e-10
+    fitted, forces = gui_window.tab4, gui_window.tab5
+    for tab in (fitted, forces):
+        tab.vtk_toolbar.show_image.setValue(0)
+        tab.vtk_toolbar.show_grid.setValue(2)
+        tab.setResult(result)
+    gui_window.tabs.setCurrentWidget(fitted.tab.parent())
+    fitted.update_display()
+    camera = fitted.plotter.camera
+    camera.parallel_projection = parallel
+    camera.parallel_scale = 26.
+    camera.view_angle = 19.
+    bounds = fitted.plotter.actors["border"].GetBounds()
+    position = fitted.plotter.camera_position.to_list()
+
+    gui_window.tabs.setCurrentWidget(forces.tab.parent())
+    forces.update_display()
+    camera = forces.plotter.camera
+    assert camera.parallel_projection == parallel
+    assert camera.parallel_scale == 26.
+    assert camera.view_angle == 19.
+    np.testing.assert_allclose(forces.plotter.camera_position.to_list(), position)
+    np.testing.assert_allclose(forces.plotter.actors["border"].GetBounds(), bounds)
+
+    camera.parallel_scale = 43.
+    camera.view_angle = 24.
+    gui_window.tabs.setCurrentWidget(fitted.tab.parent())
+    assert fitted.plotter.camera.parallel_scale == 43.
+    assert fitted.plotter.camera.view_angle == 24.
