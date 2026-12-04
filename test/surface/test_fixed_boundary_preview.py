@@ -13,6 +13,7 @@ pytestmark = pytest.mark.usefixtures("isolated_qt_settings")
 
 
 def test_boundary_preview_tracks_toggles_and_the_applied_mesh(gui_window, tmp_path):
+    from qtpy import QtWidgets
     from saenopy import Result
     from saenopy.get_deformations import PivMesh
     from saenopy.multigrid_helper import create_box_mesh
@@ -28,6 +29,7 @@ def test_boundary_preview_tracks_toggles_and_the_applied_mesh(gui_window, tmp_pa
     module.boundaries_button.click()
     dialog = module._boundaries_dialog
     assert not dialog.isModal()
+    assert set(dialog.findChildren(QtWidgets.QCheckBox)) == set(dialog.faces.values())
     assert gui_window.tabs.currentWidget() is preview.tab.parent()
     assert not preview._boundary_actors
 
@@ -42,13 +44,13 @@ def test_boundary_preview_tracks_toggles_and_the_applied_mesh(gui_window, tmp_pa
     assert not result.mesh_parameters_tmp.get("fixed_boundaries")
     assert result.mesh_parameters_tmp["mesh_size"] == size
 
-    dialog.show_walls.click()
-    assert not preview._boundary_actors
+    dialog.faces["x_max"].click()
+    assert len(preview._boundary_actors) == 2
+    box.click()
+    assert len(preview._boundary_actors) == 1
+    assert dialog.selected_faces() == ["x_max"]
     assert preview.plotter.renderer.actors["arrows"] is arrows
     assert tuple(preview.plotter.camera_position) == camera
-    assert dialog.selected_faces() == ["z_min"]
-    dialog.show_walls.click()
-    assert len(preview._boundary_actors) == 1
     dialog.reject()
     assert not preview._boundary_actors
     assert not result.mesh_parameters_tmp.get("fixed_boundaries")
@@ -58,6 +60,7 @@ def test_boundary_preview_tracks_toggles_and_the_applied_mesh(gui_window, tmp_pa
     dialog.faces["z_min"].click()
     dialog.accept()
     assert result.mesh_parameters_tmp["fixed_boundaries"] == ["z_min"]
+    assert len(preview._boundary_actors) == 1
     module.process(result, dict(result.mesh_parameters_tmp))
     mesh = result.solvers[0].mesh
     assert mesh.nodes[:, 2].min() == pytest.approx(-130e-6)
@@ -65,13 +68,15 @@ def test_boundary_preview_tracks_toggles_and_the_applied_mesh(gui_window, tmp_pa
     module.boundaries_button.click()
     dialog = module._boundaries_dialog
     assert dialog.selected_faces() == ["z_min"]
-    dialog.show_walls.click()
+    assert len(preview._boundary_actors) == 1
+    dialog.faces["z_min"].click()
     assert not preview._boundary_actors
     np.testing.assert_array_equal(~mesh.movable, fixed_nodes)
     assert np.all(mesh.displacements[fixed_nodes] == 0)
     assert result.mesh_parameters["fixed_boundaries"] == ["z_min"]
     assert result.mesh_parameters["mesh_size"] == size
-    dialog.show_walls.click()
+    dialog.reject()
+    assert len(preview._boundary_actors) == 1
 
     # An older file selected next should start with all boundary boxes unchecked.
     older = Result(mesh_piv=[piv], mesh_parameters=dict(mesh_size="piv", element_size=13))

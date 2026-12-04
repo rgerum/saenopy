@@ -76,7 +76,7 @@ class CancelSignal:
 class FixedBoundariesDialog(QtWidgets.QDialog):
     preview_changed = QtCore.Signal()
 
-    def __init__(self, parent, selected_faces, show_walls):
+    def __init__(self, parent, selected_faces):
         super().__init__(parent)
         self.setWindowTitle("Fixed boundaries")
         layout = QtWidgets.QVBoxLayout(self)
@@ -92,10 +92,6 @@ class FixedBoundariesDialog(QtWidgets.QDialog):
             faces_layout.addWidget(checkbox, *divmod(index, 2))
             self.faces[face] = checkbox
 
-        self.show_walls = QtWidgets.QCheckBox("Show wall preview")
-        self.show_walls.setChecked(show_walls)
-        self.show_walls.toggled.connect(self.preview_changed)
-        layout.addWidget(self.show_walls)
         layout.addWidget(QtWidgets.QLabel("Applies the next time you interpolate the mesh."))
         buttons = QtWidgets.QDialogButtonBox(QtWidgets.QDialogButtonBox.Ok |
                                             QtWidgets.QDialogButtonBox.Cancel)
@@ -117,7 +113,6 @@ class MeshCreator(PipelineModule):
     def __init__(self, parent: "BatchEvaluate", layout):
         super().__init__(parent, layout)
         self._boundaries_dialog = None
-        self._show_walls = True
 
         with QtShortCuts.QVBoxLayout(self) as layout:
             layout.setContentsMargins(0, 0, 0, 0)
@@ -202,7 +197,7 @@ class MeshCreator(PipelineModule):
             self._boundaries_dialog.raise_()
             return
         faces = self.result.mesh_parameters_tmp.get("fixed_boundaries") or ()
-        dialog = self._boundaries_dialog = FixedBoundariesDialog(self, faces, self._show_walls)
+        dialog = self._boundaries_dialog = FixedBoundariesDialog(self, faces)
         dialog.preview_changed.connect(self._update_boundary_preview)
         dialog.finished.connect(self._close_boundaries)
         self.parent.tabs.setCurrentWidget(self.parent.tab2.tab.parent())
@@ -222,9 +217,7 @@ class MeshCreator(PipelineModule):
         if preview.result is not self.result:
             return
         dialog = self._boundaries_dialog
-        if dialog is not None:
-            self._show_walls = dialog.show_walls.isChecked()
-        if not self._show_walls or not self.check_available(self.result):
+        if not self.check_available(self.result):
             preview.set_fixed_boundary_preview(None, ())
             return
 
