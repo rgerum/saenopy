@@ -123,10 +123,7 @@ class TabForces(TabModule):
         has_tractions = (M is not None and M.regularisation_results is not None
                          and M.mesh.surface_tractions is not None)
         toolbar = self.vtk_toolbar
-        toolbar.use_tractions.setEnabled(has_tractions)
-        toolbar.use_tractions.button.setToolTip(
-            "Show tractions in Pa. FEM points inherit the value on their projected triangle."
-            if has_tractions else "This frame has no saved surface tractions.")
+        toolbar.use_tractions.setVisible(has_tractions)
         show_tractions = has_tractions and toolbar.use_tractions.value()
         self.traction_component.setVisible(show_tractions)
         self.traction_geometry.setVisible(show_tractions)

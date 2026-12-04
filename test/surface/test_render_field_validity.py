@@ -146,7 +146,7 @@ def test_traction_view_switches_fields_and_hides_on_legacy_frame(gui_window):
     viewer.t_slider.setValue(0)
     viewer.current_tab_selected = True
     viewer.update_display()
-    assert toolbar.use_tractions.isEnabled()
+    assert not toolbar.use_tractions.isHidden()
     assert "surface_tractions" not in viewer.plotter.actors
     toolbar.use_tractions.setValue(True, send_signal=True)
     assert viewer.traction_geometry.value() == "points"
@@ -170,10 +170,12 @@ def test_traction_view_switches_fields_and_hides_on_legacy_frame(gui_window):
     actor = viewer.plotter.actors["surface_tractions"]
     assert actor.GetMapper().GetInput().GetCellData().GetScalars().GetTuple1(0) == 2.
     viewer.t_slider.setValue(1)
-    assert not toolbar.use_tractions.isEnabled()
+    assert toolbar.use_tractions.isHidden()
+    assert viewer.traction_component.isHidden()
+    assert viewer.traction_geometry.isHidden()
     assert "surface_tractions" not in viewer.plotter.actors
     viewer.t_slider.setValue(0)
-    assert toolbar.use_tractions.isEnabled()
+    assert not toolbar.use_tractions.isHidden()
     assert "surface_tractions" in viewer.plotter.actors
     toolbar.use_tractions.setValue(False, send_signal=True)
     assert "surface_tractions" not in viewer.plotter.actors

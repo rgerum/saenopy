@@ -128,7 +128,9 @@ class VTK_Toolbar(QtWidgets.QWidget):
 
             if traction_controls:
                 self.use_tractions = QtShortCuts.QInputBool(None, "", False, icon=["Tractions", "Tractions"])
-                self.use_tractions.setEnabled(False)
+                self.use_tractions.button.setToolTip(
+                    "Show tractions in Pa. FEM points inherit the value on their projected triangle.")
+                self.use_tractions.hide()
                 self.use_tractions.valueChanged.connect(self.update_display)
 
             self.use_nans.valueChanged.connect(self.update_display)
