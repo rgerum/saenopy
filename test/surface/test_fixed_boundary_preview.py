@@ -26,6 +26,7 @@ def test_boundary_preview_tracks_toggles_and_the_applied_mesh(gui_window, tmp_pa
     gui_window.set_current_result.emit(result)
     module = gui_window.sub_module_mesh
     preview = gui_window.tab2
+    assert module.boundaries_status.text() == "Off"
     module.boundaries_button.click()
     dialog = module._boundaries_dialog
     assert not dialog.isModal()
@@ -54,6 +55,7 @@ def test_boundary_preview_tracks_toggles_and_the_applied_mesh(gui_window, tmp_pa
     dialog.reject()
     assert not preview._boundary_actors
     assert not result.mesh_parameters_tmp.get("fixed_boundaries")
+    assert module.boundaries_status.text() == "Off"
 
     module.boundaries_button.click()
     dialog = module._boundaries_dialog
@@ -61,7 +63,9 @@ def test_boundary_preview_tracks_toggles_and_the_applied_mesh(gui_window, tmp_pa
     dialog.accept()
     assert result.mesh_parameters_tmp["fixed_boundaries"] == ["z_min"]
     assert len(preview._boundary_actors) == 1
+    assert module.boundaries_status.text() == "Z− (next mesh)"
     module.process(result, dict(result.mesh_parameters_tmp))
+    assert module.boundaries_status.text() == "Z− (applied)"
     mesh = result.solvers[0].mesh
     assert mesh.nodes[:, 2].min() == pytest.approx(-130e-6)
     fixed_nodes = ~mesh.movable
@@ -77,12 +81,21 @@ def test_boundary_preview_tracks_toggles_and_the_applied_mesh(gui_window, tmp_pa
     assert result.mesh_parameters["mesh_size"] == size
     dialog.reject()
     assert len(preview._boundary_actors) == 1
+    assert module.boundaries_status.text() == "Z− (applied)"
+
+    module.boundaries_button.click()
+    dialog = module._boundaries_dialog
+    dialog.faces["z_min"].click()
+    dialog.accept()
+    assert module.boundaries_status.text() == "Z− (applied) / Off (next mesh)"
+    assert len(preview._boundary_actors) == 1
 
     # An older file selected next should start with all boundary boxes unchecked.
     older = Result(mesh_piv=[piv], mesh_parameters=dict(mesh_size="piv", element_size=13))
     gui_window.set_current_result.emit(older)
     assert module._boundaries_dialog is None
     assert not preview._boundary_actors
+    assert module.boundaries_status.text() == "Off"
     module.boundaries_button.click()
     dialog = module._boundaries_dialog
     assert not dialog.selected_faces()

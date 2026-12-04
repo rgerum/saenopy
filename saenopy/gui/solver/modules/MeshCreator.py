@@ -73,6 +73,12 @@ class CancelSignal:
     cancel = False
 
 
+FIXED_FACE_LABELS = {
+    face: face[0].upper() + ("−" if end == 0 else "+")
+    for face, (_, end) in FIXED_FACES.items()
+}
+
+
 class FixedBoundariesDialog(QtWidgets.QDialog):
     preview_changed = QtCore.Signal()
 
@@ -85,8 +91,8 @@ class FixedBoundariesDialog(QtWidgets.QDialog):
         faces_layout = QtWidgets.QGridLayout()
         layout.addLayout(faces_layout)
         self.faces = {}
-        for index, (face, (_, end)) in enumerate(FIXED_FACES.items()):
-            checkbox = QtWidgets.QCheckBox(face[0].upper() + ("−" if end == 0 else "+"))
+        for index, (face, label) in enumerate(FIXED_FACE_LABELS.items()):
+            checkbox = QtWidgets.QCheckBox(label)
             checkbox.setChecked(face in selected_faces)
             checkbox.toggled.connect(self.preview_changed)
             faces_layout.addWidget(checkbox, *divmod(index, 2))
@@ -163,14 +169,18 @@ class MeshCreator(PipelineModule):
                     self.input_use_custom_mask.toggled.connect(self._toggle_custom_mask)
                     self.input_custom_mask.hide()
 
+                    with QtShortCuts.QHBoxLayout() as boundary_row:
+                        self.boundaries_button = QtWidgets.QPushButton("Fixed boundaries…").addToLayout()
+                        self.boundaries_button.clicked.connect(self._open_boundaries)
+                        self.boundaries_status = QtWidgets.QLabel("Off")
+                        self.boundaries_status.setWordWrap(True)
+                        boundary_row.addWidget(self.boundaries_status, 1)
+
                     with QtShortCuts.QHBoxLayout():
                         self.input_button = QtWidgets.QPushButton("interpolate mesh").addToLayout()
                         self.input_button.clicked.connect(self.start_process)
                         self.input_button_text = QtWidgets.QLabel().addToLayout()
                         self.input_button_text.setSizePolicy(QtWidgets.QSizePolicy.Fixed, QtWidgets.QSizePolicy.Fixed)
-
-                        self.boundaries_button = QtWidgets.QPushButton("Fixed boundaries…").addToLayout()
-                        self.boundaries_button.clicked.connect(self._open_boundaries)
 
                         self.input_button_reset = QtShortCuts.QPushButton(None, "", self.reset, icon=qta.icon("fa5s.trash-alt"),
                                                                           tooltip="reset")
@@ -212,12 +222,26 @@ class MeshCreator(PipelineModule):
         dialog.deleteLater()
         self._update_boundary_preview()
 
+    def _update_boundary_status(self, selected, applied):
+        def summarize(faces):
+            return ", ".join(label for face, label in FIXED_FACE_LABELS.items() if face in faces) or "Off"
+
+        selection = summarize(selected)
+        if applied is None:
+            status = f"{selection} (next mesh)" if selected else selection
+        elif set(applied) != set(selected):
+            status = f"{summarize(applied)} (applied) / {selection} (next mesh)"
+        else:
+            status = f"{selection} (applied)" if selected else selection
+        self.boundaries_status.setText(status)
+
     def _update_boundary_preview(self, *_):
         preview = self.parent.tab2
         if preview.result is not self.result:
             return
         dialog = self._boundaries_dialog
         if not self.check_available(self.result):
+            self.boundaries_status.setText("Off")
             preview.set_fixed_boundary_preview(None, ())
             return
 
@@ -226,12 +250,16 @@ class MeshCreator(PipelineModule):
         params = self.result.mesh_parameters_tmp
         solvers = self.result.solvers or []
         solver = solvers[frame] if frame < len(solvers) else None
+        selected = params.get("fixed_boundaries") or ()
+        saved = self.result.mesh_parameters or {}
+        applied = (saved.get("fixed_boundaries") or ()) if solver is not None else None
+        self._update_boundary_status(selected, applied)
         if dialog is not None:
             faces = dialog.selected_faces()
         elif solver is not None:
-            faces = (self.result.mesh_parameters or {}).get("fixed_boundaries")
+            faces = applied
         else:
-            faces = params.get("fixed_boundaries")
+            faces = selected
         if not faces:
             preview.set_fixed_boundary_preview(None, ())
             return
