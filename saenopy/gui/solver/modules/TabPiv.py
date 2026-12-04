@@ -1,5 +1,6 @@
 from qtpy import QtWidgets, QtCore
 import numpy as np
+import pyvista as pv
 from pyvistaqt import QtInteractor
 
 from saenopy import Result
@@ -9,6 +10,7 @@ from saenopy.gui.common.QTimeSlider import QTimeSlider
 from .VTK_Toolbar import VTK_Toolbar
 from .showVectorField import showVectorField2
 from saenopy.gui.common.TabModule import TabModule
+from saenopy.mesh_boundaries import FIXED_FACES
 
 
 class CamPos:
@@ -19,6 +21,9 @@ class TabPiv(TabModule):
 
     def __init__(self, parent: "BatchEvaluate"):
         super().__init__(parent)
+        self.fixed_boundary_preview = (None, {})
+        self._boundary_actors = []
+        self._boundary_overlay_dirty = False
 
         with self.parent.tabs.createTab("PIV Deformations") as self.tab:
             with QtShortCuts.QVBoxLayout() as layout:
@@ -53,6 +58,47 @@ class TabPiv(TabModule):
     def property_changed(self, name, value):
         if name == "z_slider":
             self.z_slider.setValue(value)
+
+    def set_fixed_boundary_preview(self, bounds, faces):
+        old_bounds, old_faces = self.fixed_boundary_preview
+        if faces == old_faces and np.array_equal(bounds, old_bounds):
+            return
+        self.fixed_boundary_preview = (bounds, faces)
+        self._boundary_overlay_dirty = True
+        if self.current_tab_selected:
+            self._draw_fixed_boundary_preview()
+        else:
+            self.current_result_plotted = False
+
+    def _draw_fixed_boundary_preview(self):
+        self._boundary_overlay_dirty = False
+        for actor in self._boundary_actors:
+            self.plotter.remove_actor(actor, reset_camera=False, render=False)
+        self._boundary_actors.clear()
+        bounds, faces = self.fixed_boundary_preview
+        for face, distance in faces.items():
+            axis, end = FIXED_FACES[face]
+            i, j = [idx for idx in range(3) if idx != axis]
+            corners = np.empty((4, 3))
+            corners[:, axis] = bounds[axis, end]
+            corners[:, i] = bounds[i, [0, 0, 1, 1]]
+            corners[:, j] = bounds[j, [0, 1, 1, 0]]
+            side = "−" if end == 0 else "+"
+            label = f"{face[0].upper()}{side}  {distance:g} µm"
+            color = "#3e98d2"
+            self._boundary_actors.extend([
+                self.plotter.add_mesh(pv.PolyData(corners, [4, 0, 1, 2, 3]),
+                                      color=color, opacity=0.25, show_edges=True, edge_color=color,
+                                      reset_camera=False, render=False),
+                self.plotter.add_point_labels(
+                    corners.mean(axis=0, keepdims=True), [label], show_points=False,
+                    always_visible=True, text_color="white", shape_color="#245778",
+                    font_size=12, reset_camera=False, render=False),
+            ])
+        if faces:
+            # Include walls beyond the image box while retaining the viewing angle.
+            self.plotter.reset_camera(render=False)
+        self.plotter.render()
 
     def setResult(self, result: Result):
         super().setResult(result)
@@ -103,3 +149,5 @@ class TabPiv(TabModule):
 
         if cam_pos is not None:
             plotter.camera_position = cam_pos
+        if self._boundary_overlay_dirty:
+            self._draw_fixed_boundary_preview()

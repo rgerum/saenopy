@@ -1,5 +1,6 @@
 import os
 from qtpy import QtCore, QtWidgets, QtGui
+import numpy as np
 import qtawesome as qta
 from typing import Tuple
 from pathlib import Path
@@ -16,6 +17,7 @@ from saenopy.gui.common.gui_classes import CheckAbleGroup
 from saenopy.gui.common.PipelineModule import PipelineModule, StateEnum
 from saenopy.gui.common.code_export import get_code, export_as_string
 from saenopy.image_sources import get_custom_mask
+from saenopy.mesh_boundaries import FIXED_FACES, interpolation_mesh_axes
 from .image_source_dialog import ImageSourceChoice, ImageSourceDialog, source_choices
 
 
@@ -69,6 +71,60 @@ class MeshSizeWidget(QtWidgets.QWidget):
 
 class CancelSignal:
     cancel = False
+
+
+class FixedBoundariesWidget(QtWidgets.QWidget):
+    valueChanged = QtCore.Signal(object)
+
+    def __init__(self):
+        super().__init__()
+        layout = QtWidgets.QGridLayout(self)
+        label = QtWidgets.QLabel("Distance from PIV centre · checked faces are held at u = 0")
+        label.setWordWrap(True)
+        layout.addWidget(label, 0, 0, 1, 4)
+        self.faces = {}
+        for index, (face, (_, end)) in enumerate(FIXED_FACES.items()):
+            name = face[0].upper() + ("−" if end == 0 else "+")
+            checkbox = QtWidgets.QCheckBox(name)
+            distance = QtWidgets.QDoubleSpinBox()
+            distance.setRange(0, 1000000)
+            distance.setDecimals(3)
+            distance.setSuffix(" µm")
+            distance.setKeyboardTracking(False)
+            distance.setToolTip(f"Distance from the PIV centre toward {name}.")
+            distance.setEnabled(False)
+            row, side = divmod(index, 2)
+            layout.addWidget(checkbox, row + 1, side * 2)
+            layout.addWidget(distance, row + 1, side * 2 + 1)
+            self.faces[face] = checkbox, distance
+            checkbox.toggled.connect(distance.setEnabled)
+            checkbox.toggled.connect(self._changed)
+            distance.valueChanged.connect(self._changed)
+        self.info = QtWidgets.QLabel()
+        self.info.setWordWrap(True)
+        layout.addWidget(self.info, 4, 0, 1, 4)
+
+    def _changed(self):
+        self.valueChanged.emit(self.value())
+
+    def value(self):
+        return {face: distance.value() for face, (box, distance) in self.faces.items() if box.isChecked()}
+
+    def setValue(self, value):
+        with QtCore.QSignalBlocker(self):
+            for face, (box, distance) in self.faces.items():
+                enabled = face in (value or {})
+                if enabled:
+                    distance.setValue(value[face])
+                box.setChecked(enabled)
+
+    def update_defaults(self, axes):
+        with QtCore.QSignalBlocker(self):
+            for face, (box, distance) in self.faces.items():
+                if not box.isChecked():
+                    axis, end = FIXED_FACES[face]
+                    distance.setValue(abs(axes[axis][end]) * 1e6)
+
 
 class MeshCreator(PipelineModule):
     mesh_size = [200, 200, 200]
@@ -129,11 +185,20 @@ class MeshCreator(PipelineModule):
                     self.input_use_custom_mask.toggled.connect(self._toggle_custom_mask)
                     self.input_custom_mask.hide()
 
+                    self.input_fixed_boundaries = FixedBoundariesWidget().addToLayout()
+                    self.input_fixed_boundaries.hide()
+
                     with QtShortCuts.QHBoxLayout():
                         self.input_button = QtWidgets.QPushButton("interpolate mesh").addToLayout()
                         self.input_button.clicked.connect(self.start_process)
                         self.input_button_text = QtWidgets.QLabel().addToLayout()
                         self.input_button_text.setSizePolicy(QtWidgets.QSizePolicy.Fixed, QtWidgets.QSizePolicy.Fixed)
+
+                        self.boundaries_button = QtWidgets.QToolButton().addToLayout()
+                        self.boundaries_button.setText("Fixed boundaries")
+                        self.boundaries_button.setCheckable(True)
+                        self.boundaries_button.setToolTip("Show or edit rigid faces on the solver mesh.")
+                        self.boundaries_button.toggled.connect(self._toggle_boundaries)
 
                         self.input_button_reset = QtShortCuts.QPushButton(None, "", self.reset, icon=qta.icon("fa5s.trash-alt"),
                                                                           tooltip="reset")
@@ -146,9 +211,58 @@ class MeshCreator(PipelineModule):
             "outlier_filter": self.input_outlier_filter,
             "outlier_thresh": self.input_outlier_thresh,
             "custom_mask": self.input_custom_mask,
+            "fixed_boundaries": self.input_fixed_boundaries,
         })
+        self.input_fixed_boundaries.valueChanged.connect(self._update_boundary_preview)
+        self.input_element_size.valueChanged.connect(self._mesh_geometry_changed)
+        self.input_mesh_size.valueChanged.connect(self._mesh_geometry_changed)
         self.parent.tasks_changed.connect(self._update_mask_controls)
+        self.parent.tasks_changed.connect(self._update_boundary_controls)
         self._update_mask_controls()
+        self._update_boundary_controls()
+
+    def _toggle_boundaries(self, visible):
+        self.input_fixed_boundaries.setVisible(visible)
+        if visible:
+            self.parent.tabs.setCurrentWidget(self.parent.tab2.tab.parent())
+        self._mesh_geometry_changed()
+
+    def _mesh_geometry_changed(self):
+        if self.check_available(self.result) and self.boundaries_button.isChecked():
+            params = dict(self.result.mesh_parameters_tmp, fixed_boundaries={})
+            try:
+                axes = interpolation_mesh_axes(self.result.mesh_piv[0].nodes, params)
+            except ValueError:
+                pass  # The preview shows the same validation message as interpolation.
+            else:
+                self.input_fixed_boundaries.update_defaults(axes)
+        self._update_boundary_preview()
+
+    def _update_boundary_preview(self):
+        bounds = None
+        selected = {}
+        if self.check_available(self.result) and self.boundaries_button.isChecked():
+            params = self.result.mesh_parameters_tmp
+            nodes = self.result.mesh_piv[0].nodes
+            try:
+                axes = interpolation_mesh_axes(nodes, params)
+            except ValueError as exc:
+                self.input_fixed_boundaries.info.setText(str(exc))
+            else:
+                selected = params.get("fixed_boundaries") or {}
+                centre = (nodes.max(axis=0) + nodes.min(axis=0)) / 2
+                bounds = (np.array([[a[0], a[-1]] for a in axes]) + centre[:, None]) * 1e6
+                hint = "Interpolate mesh to apply."
+                if self.result.solvers and all(solver is not None for solver in self.result.solvers):
+                    hint = "Reset the existing solver mesh before interpolating again."
+                node_count = int(np.prod([len(a) for a in axes]))
+                self.input_fixed_boundaries.info.setText(f"{node_count:,} mesh nodes · {hint}")
+        self.parent.tab2.set_fixed_boundary_preview(bounds, selected)
+
+    def _update_boundary_controls(self):
+        available = self.check_available(self.result)
+        self.boundaries_button.setEnabled(available)
+        self.input_fixed_boundaries.setEnabled(available and not self.parent.has_scheduled_tasks())
 
     def _mask_blocked(self):
         return (self.result is None or not self.result.stacks or self.parent.has_scheduled_tasks()
@@ -169,6 +283,9 @@ class MeshCreator(PipelineModule):
     def state_changed(self, result):
         super().state_changed(result)
         self._update_mask_controls()
+        self._update_boundary_controls()
+        if result is self.result:
+            self._update_boundary_preview()
 
     def _populate_masks(self, result):
         choices = source_choices(result, "mask")
@@ -229,7 +346,8 @@ class MeshCreator(PipelineModule):
         if getattr(result, "mesh_parameters_tmp", None) is None:
             result.mesh_parameters_tmp = dict(saved)
         # Missing GUI options must not inherit another measurement's widgets.
-        for key, default in (("outlier_filter", True), ("outlier_thresh", 4.0), ("custom_mask", None)):
+        for key, default in (("outlier_filter", True), ("outlier_thresh", 4.0),
+                             ("custom_mask", None), ("fixed_boundaries", {})):
             result.mesh_parameters_tmp.setdefault(key, saved.get(key, default))
 
     def start_process(self, x=None, result=None):
@@ -253,6 +371,8 @@ class MeshCreator(PipelineModule):
                 self.input_reference.setValues(["reference stack"])
                 self.input_reference.setEnabled(False)
         self._update_mask_controls()
+        self._update_boundary_controls()
+        self._mesh_geometry_changed()
 
     def update_display(self):
         if self.current_tab_selected is False:

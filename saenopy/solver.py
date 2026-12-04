@@ -1276,29 +1276,23 @@ def interpolate_mesh(mesh: PivMesh, xpos2: np.ndarray, params: dict, *,
     the binary mask; targets outside its image extent remain unchanged.
     PIV measurements and the force regularization mask are left unchanged.
     ``custom_mask`` is retained as an alias; supply only one mask argument.
+
+    ``params["fixed_boundaries"]`` optionally maps faces such as ``"z_min"``
+    to distances in micrometres from the PIV centre. The selected faces
+    are fixed in all three directions. Extended nodes outside the PIV
+    extent do not have displacement targets.
     """
     import saenopy
-    from saenopy.multigrid_helper import get_scaled_mesh, get_nodes_with_one_face
+    from saenopy.multigrid_helper import create_box_mesh, get_nodes_with_one_face
+    from saenopy.mesh_boundaries import FIXED_FACES, interpolation_mesh_axes
 
     if custom_mask is not None:
         if ignore_mask_2d is not None:
             raise ValueError("Supply only ignore_mask_2d; custom_mask is its compatibility alias.")
         ignore_mask_2d = custom_mask
 
-    x, y, z = (mesh.nodes.max(axis=0) - mesh.nodes.min(axis=0)) * 1e6
-    if params["mesh_size"] == "piv":
-        mesh_size = (x, y, z)
-    else:
-        mesh_size = params["mesh_size"]
-    if mesh_size[0] < params["element_size"]*2 or \
-       mesh_size[1] < params["element_size"]*2 or \
-       mesh_size[2] < params["element_size"]*2:
-        raise ValueError("Mesh size needs to be at least twice the element size.")
-
-    points, cells = saenopy.multigrid_helper.get_scaled_mesh(params["element_size"] * 1e-6,
-                                                             params.get("inner_region", mesh_size[0]) * 1e-6,
-                                                             np.array(mesh_size) * 1e-6 / 2,
-                                                             [0, 0, 0], params.get("thinning_factor", 0))
+    axes = interpolation_mesh_axes(mesh.nodes, params)
+    points, cells = create_box_mesh(*axes)
 
     R = (mesh.nodes - np.min(mesh.nodes, axis=0)) - (np.max(mesh.nodes, axis=0) - np.min(mesh.nodes, axis=0)) / 2
     # Filter a copy on the original PIV grid after reference correction. Keep the
@@ -1329,6 +1323,20 @@ def interpolate_mesh(mesh: PivMesh, xpos2: np.ndarray, params: dict, *,
     M = saenopy.Solver()
     M.set_nodes(points)
     M.set_tetrahedra(cells)
+    if params.get("fixed_boundaries"):
+        fixed = np.zeros(len(points), dtype=bool)
+        for face in params["fixed_boundaries"]:
+            axis, end = FIXED_FACES[face]
+            fixed |= points[:, axis] == axes[axis][end]
+        fixed_displacements = np.full(points.shape, np.nan)
+        fixed_displacements[fixed] = 0
+        M.set_boundary_condition(displacements=fixed_displacements)
+
+        tolerance = np.finfo(float).eps * np.abs(R).max() * 8
+        outside = np.any((points < R.min(axis=0) - tolerance)
+                         | (points > R.max(axis=0) + tolerance), axis=1)
+        U_target[fixed | outside] = np.nan
+
     M.set_target_displacements(U_target, inside_mask)
 
     return M
