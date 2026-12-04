@@ -87,6 +87,32 @@ def _draw_surface_nodes(plotter, obj, show_surface):
                      name="surface_nodes", render=False)
 
 
+def _draw_surface_tractions(plotter, data, component):
+    plotter.renderer.remove_actor("surface_tractions", render=False)
+    if data is None or component is None:
+        return
+    surface = pv.PolyData.from_regular_faces(data["vertices_m"] * 1e6, data["faces"])
+    if component == "normal":
+        values = data["normal_traction_pa"]
+        title, colormap = "Normal traction (Pa)", "coolwarm"
+        maximum = float(np.nanmax(np.abs(values))) or 1.0
+        limits = (-maximum, maximum)
+    else:
+        if component == "tangential":
+            values = data["tangential_magnitude_pa"]
+            title = "Tangential traction (Pa)"
+        else:
+            values = np.linalg.norm(data["traction_pa"], axis=1)
+            title = "Traction magnitude (Pa)"
+        colormap = "viridis"
+        limits = (0, float(np.nanmax(values)) or 1.0)
+    surface.cell_data["traction"] = values
+    plotter.add_mesh(surface, scalars="traction", cmap=colormap, clim=limits, nan_color="lightgray",
+                     lighting=False, scalar_bar_args={"title": title, "fmt": "%.3g",
+                                                       "width": .65, "position_x": .175},
+                     name="surface_tractions", render=False)
+
+
 def showVectorField2(self, M, points_name):
     display_image = getVectorFieldImage(self)
 
@@ -113,7 +139,7 @@ def showVectorField2(self, M, points_name):
 def showVectorField(plotter: QtInteractor, obj: Solver, field: np.ndarray, name: str, center=None, center_color="m", show_nan=True, stack_shape=None,
                     show_all_points=False, factor=.1, scalebar_max=None, display_image=None, show_grid=True,
                     colormap="turbo", colormap2=None, stack_min_max=None, arrow_opacity=1, skip=1, log_scale=False,
-                    show_surface=False):
+                    show_surface=False, traction_component=None):
     # ensure that the image is either with color channels or no channels
     if (display_image is not None) and (display_image[0].shape[2] == 1):
         display_image[0] = display_image[0][:, :, 0]
@@ -253,7 +279,8 @@ def showVectorField(plotter: QtInteractor, obj: Solver, field: np.ndarray, name:
             plotter.remove_actor("image_mesh")
 
         # surface-regularization nodes (drawn here so they share the deferred render)
-        _draw_surface_nodes(plotter, obj, show_surface)
+        _draw_surface_nodes(plotter, obj, show_surface and traction_component is None)
+        _draw_surface_tractions(plotter, getattr(obj, "surface_tractions", None), traction_component)
 
         plotter.remove_bounds_axes()
 

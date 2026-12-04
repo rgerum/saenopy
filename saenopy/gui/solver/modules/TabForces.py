@@ -50,10 +50,21 @@ class TabForces(TabModule):
 
                 self.vtk_toolbar = VTK_Toolbar(self.plotter, self.update_display, center=True,
                                                shared_properties=self.parent.shared_properties).addToLayout()
+                with QtShortCuts.QHBoxLayout():
+                    self.show_tractions = QtShortCuts.QInputBool(
+                        None, "Show tractions", False, group=False,
+                        tooltip="Color the fitted segmentation surface in Pa. Gray faces have no assigned traction.")
+                    self.traction_component = QtShortCuts.QInputChoice(
+                        None, "", "magnitude", values=["magnitude", "normal", "tangential"],
+                        value_names=["Magnitude", "Normal (signed)", "Tangential magnitude"])
+                    self.traction_component.setEnabled(False)
+                self.show_tractions.setEnabled(False)
 
                 self.t_slider = QTimeSlider(connected=self.update_display).addToLayout()
                 self.tab.parent().t_slider = self.t_slider
                 self.parent.t_slider = self.t_slider
+                self.show_tractions.valueChanged.connect(self.update_display)
+                self.traction_component.valueChanged.connect(self.update_display)
 
     def z_slider_value_changed(self):
         self.update_display()
@@ -107,6 +118,14 @@ class TabForces(TabModule):
 
         available = self.frame_available(self.result, self.t_slider.value())
         M = displayed_solver(self.result, self.t_slider.value()) if available else None
+        has_tractions = (M is not None and M.regularisation_results is not None
+                         and M.mesh.surface_tractions is not None)
+        self.show_tractions.setEnabled(has_tractions)
+        self.show_tractions.setToolTip(
+            "Color the fitted segmentation surface in Pa. Gray faces have no assigned traction."
+            if has_tractions else "This frame has no saved surface tractions.")
+        show_tractions = has_tractions and self.show_tractions.value()
+        self.traction_component.setEnabled(show_tractions)
         if M is not None:
             cam_pos = None
             if self.plotter.camera_position is not None and CamPos.cam_pos_initialized is True:
@@ -142,7 +161,7 @@ class TabForces(TabModule):
             # only the segmented surface is shown (drawing a zero vector field would
             # divide by zero when the glyphs are auto-scaled).
             has_forces = False
-            if has_fit and M.mesh.forces is not None:
+            if has_fit and not show_tractions and M.mesh.forces is not None:
                 fmag = np.linalg.norm(M.mesh.forces, axis=1)
                 has_forces = bool(np.any(np.isfinite(fmag)) and np.nanmax(fmag) > 0)
 
@@ -162,13 +181,12 @@ class TabForces(TabModule):
                                 stack_shape=stack_shape, log_scale=self.vtk_toolbar.use_log.value(),
                                 show_surface=show_surface)
             else:
-                # preview only: no forces yet -> still show the segmented surface nodes
-                # (field=None draws no arrows, show_surface draws the cyan dots)
                 showVectorField(self.plotter, M.mesh, None, "forces",
                                 display_image=display_image,
                                 colormap2=self.vtk_toolbar.colormap_chooser2.value(),
                                 show_grid=self.vtk_toolbar.show_grid.value(),
-                                stack_shape=stack_shape, show_surface=show_surface)
+                                stack_shape=stack_shape, show_surface=show_surface,
+                                traction_component=self.traction_component.value() if show_tractions else None)
             if cam_pos is not None:
                 self.plotter.camera_position = cam_pos
         else:

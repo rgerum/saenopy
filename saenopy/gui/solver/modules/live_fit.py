@@ -13,6 +13,7 @@ def solver_snapshot(solver, *, pending=False):
     data["regularisation_parameters"] = None
     if pending:
         data["regularisation_results"] = None
+        data["mesh"].pop("surface_tractions", None)
     snapshot = Solver.from_dict(data)
     snapshot._live_fit_source = weakref.ref(solver)
     if not pending and solver.regularisation_parameters is not None:
