@@ -16,6 +16,8 @@ from saenopy.gui.common.gui_classes import CheckAbleGroup
 from saenopy.gui.common.PipelineModule import PipelineModule, StateEnum
 from saenopy.gui.common.code_export import get_code, export_as_string
 from saenopy.image_sources import get_custom_mask
+from saenopy.mesh_boundaries import applied_fixed_faces, interpolation_mesh_bounds, node_bounds
+from .fixed_boundaries_dialog import FixedBoundariesDialog, describe_fixed_faces
 from .image_source_dialog import ImageSourceChoice, ImageSourceDialog, source_choices
 
 
@@ -70,6 +72,7 @@ class MeshSizeWidget(QtWidgets.QWidget):
 class CancelSignal:
     cancel = False
 
+
 class MeshCreator(PipelineModule):
     mesh_size = [200, 200, 200]
     pipeline_name = "interpolate mesh"
@@ -79,6 +82,7 @@ class MeshCreator(PipelineModule):
 
     def __init__(self, parent: "BatchEvaluate", layout):
         super().__init__(parent, layout)
+        self._boundaries_dialog = None
 
         with QtShortCuts.QVBoxLayout(self) as layout:
             layout.setContentsMargins(0, 0, 0, 0)
@@ -129,6 +133,13 @@ class MeshCreator(PipelineModule):
                     self.input_use_custom_mask.toggled.connect(self._toggle_custom_mask)
                     self.input_custom_mask.hide()
 
+                    with QtShortCuts.QHBoxLayout() as boundary_row:
+                        self.boundaries_button = QtWidgets.QPushButton("Fixed boundaries…").addToLayout()
+                        self.boundaries_button.clicked.connect(self._open_boundaries)
+                        self.boundaries_status = QtWidgets.QLabel("Off")
+                        self.boundaries_status.setWordWrap(True)
+                        boundary_row.addWidget(self.boundaries_status, 1)
+
                     with QtShortCuts.QHBoxLayout():
                         self.input_button = QtWidgets.QPushButton("interpolate mesh").addToLayout()
                         self.input_button.clicked.connect(self.start_process)
@@ -147,8 +158,93 @@ class MeshCreator(PipelineModule):
             "outlier_thresh": self.input_outlier_thresh,
             "custom_mask": self.input_custom_mask,
         })
+        self.input_element_size.valueChanged.connect(self._update_boundary_preview)
+        self.input_mesh_size.valueChanged.connect(self._update_boundary_preview)
+        self.parent.tab2.t_slider.t_slider.valueChanged.connect(self._update_boundary_preview)
         self.parent.tasks_changed.connect(self._update_mask_controls)
+        self.parent.tasks_changed.connect(self._update_boundary_controls)
         self._update_mask_controls()
+        self._update_boundary_controls()
+
+    def _open_boundaries(self):
+        if self._boundaries_dialog is not None:
+            self._boundaries_dialog.raise_()
+            return
+        faces = self.result.mesh_parameters_tmp.get("fixed_boundaries") or ()
+        dialog = self._boundaries_dialog = FixedBoundariesDialog(self, faces)
+        dialog.preview_changed.connect(self._update_boundary_preview)
+        dialog.finished.connect(self._close_boundaries)
+        preview = self.parent.tab2
+        if preview.current_piv_mesh() is None:
+            preview.t_slider.setValue(len(self.result.mesh_piv) - 1)
+        self.parent.tabs.setCurrentWidget(preview.tab.parent())
+        self._update_boundary_preview()
+        dialog.show()
+
+    def _close_boundaries(self, status):
+        dialog = self._boundaries_dialog
+        self._boundaries_dialog = None
+        if status == QtWidgets.QDialog.Accepted:
+            params = self.result.mesh_parameters_tmp
+            faces = dialog.selected_faces()
+            if faces:
+                params["fixed_boundaries"] = faces
+            else:
+                params.pop("fixed_boundaries", None)
+        dialog.deleteLater()
+        self._update_boundary_preview()
+
+    def _update_boundary_status(self, selected, applied):
+        selection = describe_fixed_faces(selected)
+        if applied is None:
+            status = f"{selection} (next mesh)" if selected else selection
+        elif set(applied) != set(selected):
+            status = f"{describe_fixed_faces(applied)} (applied) / {selection} (next mesh)"
+        else:
+            status = f"{selection} (applied)" if selected else selection
+        self.boundaries_status.setText(status)
+
+    def _update_boundary_preview(self, *_):
+        preview = self.parent.tab2
+        if preview.result is not self.result:
+            return
+        if not self.check_available(self.result):
+            self.boundaries_status.setText("Off")
+            preview.set_fixed_boundary_preview(None, ())
+            return
+
+        frame = preview.t_slider.value()
+        params = self.result.mesh_parameters_tmp
+        solvers = self.result.solvers or []
+        solver = solvers[frame] if frame < len(solvers) else None
+        selected = params.get("fixed_boundaries") or ()
+        applied, bounds = applied_fixed_faces(solver.mesh) if solver is not None else (None, None)
+        self._update_boundary_status(selected, applied)
+
+        dialog = self._boundaries_dialog
+        if dialog is not None:
+            faces = dialog.selected_faces()
+        else:
+            faces = selected if applied is None else applied
+        piv = preview.current_piv_mesh()
+        if piv is None or not faces:
+            preview.set_fixed_boundary_preview(None, ())
+            return
+
+        if dialog is not None or bounds is None:
+            try:
+                bounds = interpolation_mesh_bounds(piv.nodes, params)
+            except ValueError:
+                preview.set_fixed_boundary_preview(None, ())
+                return
+        centre = node_bounds(piv.nodes).mean(axis=1)
+        preview.set_fixed_boundary_preview((bounds + centre[:, None]) * 1e6, faces)
+
+    def _update_boundary_controls(self):
+        available = self.check_available(self.result) and not self.parent.has_scheduled_tasks()
+        self.boundaries_button.setEnabled(available)
+        if not available and self._boundaries_dialog is not None:
+            self._boundaries_dialog.reject()
 
     def _mask_blocked(self):
         return (self.result is None or not self.result.stacks or self.parent.has_scheduled_tasks()
@@ -169,6 +265,9 @@ class MeshCreator(PipelineModule):
     def state_changed(self, result):
         super().state_changed(result)
         self._update_mask_controls()
+        self._update_boundary_controls()
+        if result is self.result:
+            self._update_boundary_preview()
 
     def _populate_masks(self, result):
         choices = source_choices(result, "mask")
@@ -239,6 +338,8 @@ class MeshCreator(PipelineModule):
         return super().start_process(x, result)
 
     def setResult(self, result: Result):
+        if self._boundaries_dialog is not None:
+            self._boundaries_dialog.reject()
         self._populate_masks(result)
         if result is not None:
             self._prepare_gui_parameters(result)
@@ -253,6 +354,8 @@ class MeshCreator(PipelineModule):
                 self.input_reference.setValues(["reference stack"])
                 self.input_reference.setEnabled(False)
         self._update_mask_controls()
+        self._update_boundary_controls()
+        self._update_boundary_preview()
 
     def update_display(self):
         if self.current_tab_selected is False:
@@ -269,6 +372,9 @@ class MeshCreator(PipelineModule):
         if os.environ.get("DEMO") == "true":  # pragma: no cover
             result.solvers = result.solver_demo
             return
+
+        # GUI edits after interpolation apply to the next mesh.
+        mesh_parameters = mesh_parameters.copy()
         
         # make sure the solver list exists and has the required length
         if result.solvers is None or len(result.solvers) != len(result.mesh_piv):
