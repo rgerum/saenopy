@@ -56,6 +56,37 @@ class ExportDialog(QtWidgets.QDialog):
                 self.button_addList = QtShortCuts.QPushButton(None, "ok", self.accept)
 
 
+class AnalysisCanvas(MatplotlibWidget):
+    def draw(self):
+        palette = (self.parentWidget() or self).palette()
+        background = palette.color(QtGui.QPalette.Window).name()
+        foreground = palette.color(QtGui.QPalette.WindowText).name()
+        border = palette.color(QtGui.QPalette.Mid).name()
+        self.figure.set_facecolor(background)
+        for axes in self.figure.axes:
+            axes.set_facecolor(background)
+            axes.tick_params(which="both", colors=foreground, grid_color=border)
+            for axis in (axes.xaxis, axes.yaxis):
+                axis.label.set_color(foreground)
+                axis.get_offset_text().set_color(foreground)
+            axes.title.set_color(foreground)
+            for spine in axes.spines.values():
+                spine.set_color(border)
+            for label in axes.texts:
+                label.set_color(foreground)
+            legend = axes.get_legend()
+            if legend is not None:
+                legend.get_frame().set(facecolor=background, edgecolor=border)
+                for label in [legend.get_title(), *legend.get_texts()]:
+                    label.set_color(foreground)
+        super().draw()
+
+    def changeEvent(self, event):
+        super().changeEvent(event)
+        if event.type() == QtCore.QEvent.PaletteChange and hasattr(self, "manager"):
+            self.draw_idle()
+
+
 class PlottingWindowBase(QtWidgets.QWidget):
     progress_signal = QtCore.Signal(int, int, int, int)
     finished_signal = QtCore.Signal()
@@ -154,7 +185,7 @@ class PlottingWindowBase(QtWidgets.QWidget):
             with QtShortCuts.QGroupBox(main_layout, "Plot Forces") as (_, layout):
                 self.add_parameters()
 
-                self.canvas = MatplotlibWidget(self)
+                self.canvas = AnalysisCanvas(self)
                 layout.addWidget(self.canvas)
                 layout.addWidget(NavigationToolbar(self.canvas, self))
 
