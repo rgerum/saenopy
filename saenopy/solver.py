@@ -1283,7 +1283,7 @@ def interpolate_mesh(mesh: PivMesh, xpos2: np.ndarray, params: dict, *,
     """
     import saenopy
     from saenopy.multigrid_helper import get_nodes_with_one_face, get_scaled_mesh
-    from saenopy.mesh_boundaries import FIXED_FACES, interpolation_mesh_scaling
+    from saenopy.mesh_boundaries import FIXED_FACES, interpolation_mesh_scaling, node_bounds
 
     if custom_mask is not None:
         if ignore_mask_2d is not None:
@@ -1326,11 +1326,11 @@ def interpolate_mesh(mesh: PivMesh, xpos2: np.ndarray, params: dict, *,
     M.set_nodes(points)
     M.set_tetrahedra(cells)
     if fixed_boundaries:
-        bounds = points.min(axis=0), points.max(axis=0)
+        bounds = node_bounds(points)
         fixed = np.zeros(len(points), dtype=bool)
         for face in fixed_boundaries:
             axis, end = FIXED_FACES[face]
-            fixed |= points[:, axis] == bounds[end][axis]
+            fixed |= points[:, axis] == bounds[axis, end]
         fixed_displacements = np.full(points.shape, np.nan)
         fixed_displacements[fixed] = 0
         M.set_boundary_condition(displacements=fixed_displacements)

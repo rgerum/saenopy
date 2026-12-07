@@ -12,14 +12,16 @@ def piv_grid():
     return PivMesh(nodes=nodes, displacements_measured=-0.015 * nodes)
 
 
-def test_unchecked_boundaries_use_the_original_cartesian_mesh():
+@pytest.mark.parametrize("wall_options", [{}, {"fixed_boundaries": []}])
+def test_unchecked_boundaries_use_the_original_cartesian_mesh(wall_options):
     piv = piv_grid()
-    params = dict(mesh_size=(80, 85, 82), element_size=13, fixed_boundaries=[])
+    params = dict(mesh_size=(80, 85, 82), element_size=13, **wall_options)
     solver = saenopy.interpolate_mesh(piv, piv.displacements_measured, params)
     points, tets = get_scaled_mesh(13e-6, 80e-6, np.array([80, 85, 82]) * 0.5e-6, [0, 0, 0], 0)
     np.testing.assert_array_equal(solver.mesh.nodes, points)
     np.testing.assert_array_equal(solver.mesh.tetrahedra, tets)
     assert solver.mesh.movable.all()
+    assert solver.mesh.displacements_fixed is None
 
 
 @pytest.mark.parametrize("faces", [["z_min", "x_max"], {"z_min": 239, "x_max": 32}])
@@ -48,22 +50,28 @@ def test_fixed_faces_preserve_mesh_geometry_and_survive_reload(tmp_path, faces):
     result.save()
     restored = saenopy.Result.load(result.output)
     assert set(restored.mesh_parameters["fixed_boundaries"]) == set(faces)
+    saved_mesh = restored.solvers[0].mesh
+    np.testing.assert_array_equal(saved_mesh.displacements_fixed, solver.mesh.displacements_fixed)
+    np.testing.assert_array_equal(saved_mesh.movable, solver.mesh.movable)
+    np.testing.assert_array_equal(saved_mesh.displacements_target_mask, solver.mesh.displacements_target_mask)
     restored.reset_regularisation_results()
     solver = restored.solvers[0]
     np.testing.assert_array_equal(~solver.mesh.movable, fixed)
+    assert not np.shares_memory(solver.mesh.displacements_fixed, saved_mesh.displacements_fixed)
     solver.set_initial_displacements(np.full_like(nodes, 1e-6))
     assert np.all(solver.mesh.displacements[fixed] == 0)
 
 
 @pytest.mark.parametrize("surface", [False, True])
-def test_fit_keeps_wall_fixed_and_stores_its_reaction(surface):
+def test_fit_keeps_wall_fixed_and_stores_its_reaction(surface, tmp_path):
     from saenopy.reconstruction import fit_result
 
     piv = piv_grid()
     params = dict(mesh_size="piv", element_size=13, fixed_boundaries=["z_min"])
     solver = saenopy.interpolate_mesh(piv, piv.displacements_measured, params)
     mesh = solver.mesh
-    result = saenopy.Result(mesh_piv=[piv], mesh_parameters=params, solvers=[solver],
+    result = saenopy.Result(output=tmp_path / "reactions.saenopy", mesh_piv=[piv],
+                            mesh_parameters=params, solvers=[solver],
                             material_parameters=dict(k=8983, d_0=0.0022, lambda_s=0.0286, d_s=0.081))
     radius = np.linalg.norm(mesh.nodes, axis=1)
     geometry = dict(mask=(radius < 28e-6) & (radius > 13e-6),
@@ -73,3 +81,6 @@ def test_fit_keeps_wall_fixed_and_stores_its_reaction(surface):
     assert np.all(mesh.displacements[~mesh.movable] == 0)
     assert np.all(mesh.forces[~mesh.movable] == 0)
     assert np.linalg.norm(mesh.forces_border[~mesh.movable]) > 0
+    result.save()
+    restored = saenopy.Result.load(result.output)
+    np.testing.assert_array_equal(restored.solvers[0].mesh.forces_border, mesh.forces_border)

@@ -12,6 +12,24 @@ FIXED_FACES = {
 }
 
 
+def node_bounds(nodes):
+    return np.column_stack((nodes.min(axis=0), nodes.max(axis=0)))
+
+
+def applied_fixed_faces(mesh):
+    """Return full faces clamped to zero and the bounds of the saved solver mesh."""
+    if mesh.displacements_fixed is None or mesh.movable is None:
+        return (), None
+    clamped = ~mesh.movable & np.all(mesh.displacements_fixed == 0, axis=1)
+    if not np.any(clamped):
+        return (), None
+    nodes = mesh.nodes
+    bounds = node_bounds(nodes)
+    faces = tuple(face for face, (axis, end) in FIXED_FACES.items()
+                  if clamped[nodes[:, axis] == bounds[axis, end]].all())
+    return faces, bounds
+
+
 def interpolation_mesh_scaling(piv_nodes, params):
     """Return the scaling arguments for Saenopy's regular box mesh."""
     size = params["mesh_size"]

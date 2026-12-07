@@ -64,7 +64,10 @@ def test_boundary_preview_tracks_toggles_and_the_applied_mesh(gui_window, tmp_pa
     assert result.mesh_parameters_tmp["fixed_boundaries"] == ["z_min"]
     assert len(preview._boundary_actors) == 1
     assert module.boundaries_status.text() == "Z− (next mesh)"
-    module.process(result, dict(result.mesh_parameters_tmp))
+    _, code = module.get_code()
+    assert "'fixed_boundaries': ['z_min']" in code
+    # The pipeline passes the live settings dictionary to process().
+    module.process(result, result.mesh_parameters_tmp)
     assert module.boundaries_status.text() == "Z− (applied)"
     mesh = result.solvers[0].mesh
     assert mesh.nodes[:, 2].min() == pytest.approx(-130e-6)
@@ -88,6 +91,8 @@ def test_boundary_preview_tracks_toggles_and_the_applied_mesh(gui_window, tmp_pa
     dialog.faces["z_min"].click()
     dialog.accept()
     assert module.boundaries_status.text() == "Z− (applied) / Off (next mesh)"
+    assert result.mesh_parameters["fixed_boundaries"] == ["z_min"]
+    assert "fixed_boundaries" not in result.mesh_parameters_tmp
     assert len(preview._boundary_actors) == 1
 
     # An older file selected next should start with all boundary boxes unchecked.
@@ -100,3 +105,55 @@ def test_boundary_preview_tracks_toggles_and_the_applied_mesh(gui_window, tmp_pa
     dialog = module._boundaries_dialog
     assert not dialog.selected_faces()
     dialog.reject()
+
+
+def test_preview_handles_stack_without_a_piv_field(gui_window):
+    from qtpy import QtCore
+    from saenopy import Result
+    from saenopy.get_deformations import PivMesh
+    from saenopy.multigrid_helper import create_box_mesh
+
+    nodes, tets = create_box_mesh(np.arange(-2, 3) * 13e-6)
+    piv = PivMesh(nodes=nodes, tetrahedra=tets, displacements_measured=-0.01 * nodes)
+    result = Result(mesh_piv=[piv], mesh_parameters=dict(
+        mesh_size="piv", element_size=13, fixed_boundaries=["z_min"]))
+    gui_window.set_current_result.emit(result)
+    module = gui_window.sub_module_mesh
+    preview = gui_window.tab2
+
+    # The time slider follows the image stacks. A consecutive-pair analysis
+    # has one fewer displacement field than image stacks.
+    with QtCore.QSignalBlocker(preview.t_slider.t_slider):
+        preview.t_slider.setRange(0, 1)
+        preview.t_slider.setValue(1)
+    module._update_boundary_preview()
+    assert not preview.fixed_boundary_preview[1]
+
+    module.boundaries_button.click()
+    assert preview.t_slider.value() == 0
+    assert len(preview._boundary_actors) == 1
+    module._boundaries_dialog.reject()
+
+
+def test_preview_uses_the_constraints_of_each_solver_mesh(gui_window):
+    from saenopy import Result, interpolate_mesh
+    from saenopy.get_deformations import PivMesh
+    from saenopy.multigrid_helper import create_box_mesh
+
+    nodes, tets = create_box_mesh(np.arange(-2, 3) * 13e-6)
+    piv = PivMesh(nodes=nodes, tetrahedra=tets, displacements_measured=-0.01 * nodes)
+    params = dict(mesh_size="piv", element_size=13)
+    with_wall = dict(params, fixed_boundaries=["z_min"])
+    solvers = [interpolate_mesh(piv, piv.displacements_measured, settings)
+               for settings in (with_wall, params)]
+    # A partial interpolation can leave an older solver in a later frame.
+    result = Result(mesh_piv=[piv, piv], mesh_parameters=with_wall, solvers=solvers)
+    gui_window.set_current_result.emit(result)
+    module = gui_window.sub_module_mesh
+    preview = gui_window.tab2
+    preview.t_slider.setRange(0, 1)
+    assert module.boundaries_status.text() == "Z− (applied)"
+    assert preview.fixed_boundary_preview[1] == ("z_min",)
+    preview.t_slider.setValue(1)
+    assert module.boundaries_status.text() == "Off (applied) / Z− (next mesh)"
+    assert not preview.fixed_boundary_preview[1]

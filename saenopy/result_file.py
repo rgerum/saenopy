@@ -624,7 +624,7 @@ class Result(Saveable):
                 M.set_nodes(solver.mesh.nodes)
                 M.set_tetrahedra(solver.mesh.tetrahedra)
                 if solver.mesh.displacements_fixed is not None:
-                    M.set_boundary_condition(displacements=solver.mesh.displacements_fixed)
+                    M.set_boundary_condition(displacements=solver.mesh.displacements_fixed.copy())
                 M.set_target_displacements(solver.mesh.displacements_target, solver.mesh.regularisation_mask.copy())
                 M.mesh.displacements_target_mask = solver.mesh.displacements_target_mask.copy()
 

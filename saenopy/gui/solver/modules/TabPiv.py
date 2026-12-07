@@ -58,6 +58,13 @@ class TabPiv(TabModule):
         if name == "z_slider":
             self.z_slider.setValue(value)
 
+    def current_piv_mesh(self):
+        frame = self.t_slider.value()
+        meshes = self.result.mesh_piv if self.result is not None else None
+        if meshes is not None and frame < len(meshes):
+            return meshes[frame]
+        return None
+
     def set_fixed_boundary_preview(self, bounds, faces):
         faces = tuple(faces)
         old_bounds, old_faces = self.fixed_boundary_preview
@@ -119,13 +126,7 @@ class TabPiv(TabModule):
             cam_pos = self.plotter.camera_position
         CamPos.cam_pos_initialized = True
         plotter.interactor.setToolTip("")
-        if self.result is None:
-            mesh = None
-        else:
-            try:
-                mesh = self.result.mesh_piv[self.t_slider.value()]
-            except IndexError:
-                mesh = None
+        mesh = self.current_piv_mesh()
 
         if mesh is None:
             plotter.clear()
