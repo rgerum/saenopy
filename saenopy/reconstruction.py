@@ -100,25 +100,37 @@ def add_surface_tractions(result, index=0, *, body=None):
     """Attach tractions to an existing Surface fit without running the solver.
 
     Supply the original YXZ segmentation mask when available. Otherwise
-    replay it using the saved parameters, threshold and source image for this frame.
+    replay it using the saved parameters, threshold and source image for this
+    frame, and check its node selection against the fit.
     Use ``result.save(new_path)`` to write a copy with the added fields.
     """
     solver = result.solvers[index]
-    if solver is None or solver.mesh.cell_boundary_mask is None or solver.regularisation_results is None:
-        raise ValueError("a fitted Surface force field is required")
+    if (solver is None or solver.mesh.cell_boundary_mask is None or solver.regularisation_results is None
+            or (solver.regularisation_parameters or {}).get("cancelled", False)):
+        raise ValueError("a completed Surface force field is required")
     mesh = solver.mesh
+    params = result.solve_parameters or {}
+    fit_params = solver.regularisation_parameters or {}
+    element_size_um = float(result.mesh_parameters["element_size"])
     if body is None:
-        threshold = (solver.regularisation_parameters or {}).get("segmentation_threshold")
-        stack, _, body, _, _ = segment_with_params(result, index, result.solve_parameters or {}, threshold=threshold)
+        stack, _, body, shell, _ = segment_with_params(
+            result, index, params, threshold=fit_params.get("segmentation_threshold"))
+        active = mesh.regularisation_mask & mesh.movable
+        replayed = sr.surface_node_mask(mesh.nodes, shell, element_size_um,
+                                       dilate_layers=int(params.get("seg_dilate_layers", 1)))
+        if not np.array_equal(replayed & active, mesh.cell_boundary_mask & active):
+            raise ValueError("replayed segmentation differs from the saved Surface nodes; supply the original mask")
     else:
         stack = result.stacks[index]
-        selection = (result.solve_parameters or {}).get("seg_channel")
+        selection = params.get("seg_channel")
         if isinstance(selection, str) and selection.startswith("local:"):
             from .image_sources import get_image_source
             stack = get_image_source(result, selection, index)
-    vertices, faces, _ = _segmented_interface(body, stack.voxel_size)
-    mesh.surface_tractions = compute_surface_tractions(
-        mesh, vertices, faces, float(result.mesh_parameters["element_size"]) * 1e-6)
+    vertices, faces, area = _segmented_interface(body, stack.voxel_size)
+    saved_area = fit_params.get("surface_area_m2")
+    if saved_area is not None and not np.isclose(area, saved_area, rtol=2e-8, atol=0.):
+        raise ValueError("segmentation area differs from the saved Surface area; supply the original mask")
+    mesh.surface_tractions = compute_surface_tractions(mesh, vertices, faces, element_size_um * 1e-6)
     return mesh.surface_tractions
 
 

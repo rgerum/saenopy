@@ -44,6 +44,22 @@ Uses a segmented cell stain to regularise forces at the cell surface and suppres
 Select the cell channel and check **preview segmentation** before calculating forces.
 Threshold method, factor and smoothing adjust the segmentation; dilation expands the selected surface nodes.
 
+Surface tractions
+~~~~~~~~~~~~~~~~~
+
+Completed Surface fits also save traction in Pa on the segmented interface.
+In **Forces**, click **Tractions** to view the magnitude, signed normal component
+or tangential magnitude. **Points** colors the contributing FEM nodes by their
+assigned values. **Surface** colors the triangles, with unassigned areas shown
+as translucent gray. The outward normal points from the cell into the gel.
+The area integral recovers the assigned cell-on-gel force in N.
+
+The arrays are stored under ``result.solvers[frame].mesh.surface_tractions``,
+including triangle areas in m², outward unit normals and traction components.
+An archive with these fields uses result format 1.10 and needs a reader that
+supports that version. Results without these fields retain format 1.9.
+The current reader also opens older results.
+
 Additional surface images
 ~~~~~~~~~~~~~~~~~~~~~~~~~
 Use **Add local images…** in the cell-channel menu to load a separate 3D stack or a matching time series.
