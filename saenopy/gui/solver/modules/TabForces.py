@@ -172,7 +172,7 @@ class TabForces(TabModule):
                     f = -M.mesh.forces
 
                 showVectorField(self.plotter, M.mesh, f, "forces", center=center, center_color=center_color,
-                                factor=0.15 * self.vtk_toolbar.arrow_scale.value(),
+                                factor=0.12 * self.vtk_toolbar.arrow_scale.value(),
                                 colormap=self.vtk_toolbar.colormap_chooser.value(),
                                 colormap2=self.vtk_toolbar.colormap_chooser2.value(),
                                 scalebar_max=self.vtk_toolbar.getScaleMax(), show_nan=self.vtk_toolbar.use_nans.value(),
@@ -190,7 +190,7 @@ class TabForces(TabModule):
                                 colormap2=self.vtk_toolbar.colormap_chooser2.value(),
                                 show_grid=self.vtk_toolbar.show_grid.value(),
                                 stack_shape=stack_shape, stack_min_max=mesh_bounds, segmentation_view=segmentation_view,
-                                scalebar_max=traction_max,
+                                scalebar_max=traction_max, log_scale=toolbar.use_log.value(),
                                 traction_component=traction_component,
                                 traction_on_nodes=segmentation_view == "points", **segmentation_style)
             if cam_pos is not None:

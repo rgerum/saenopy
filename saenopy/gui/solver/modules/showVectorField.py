@@ -115,7 +115,7 @@ def _draw_segmentation_surface(plotter, obj, *, offset_um=None, color="lightgray
                      name="segmentation_surface", render=False)
 
 
-def _draw_surface_tractions(plotter, data, component, *, nodes_m=None, scalebar_max=None,
+def _draw_surface_tractions(plotter, data, component, *, nodes_m=None, scalebar_max=None, log_scale=False,
                             missing_color="lightgray", missing_opacity=.18):
     plotter.renderer.remove_actor("surface_tractions", render=False)
     if data is None or component is None:
@@ -135,14 +135,24 @@ def _draw_surface_tractions(plotter, data, component, *, nodes_m=None, scalebar_
         colormap = "viridis"
     maximum = scalebar_max
     if maximum is None or not np.isfinite(maximum) or maximum <= 0:
-        maximum = float(np.max(np.abs(values), where=np.isfinite(values), initial=0.)) or 1.0
+        magnitudes = np.abs(values[np.isfinite(values)])
+        maximum = np.percentile(magnitudes, 99) if magnitudes.size else 0.
+        if maximum <= 0:
+            maximum = magnitudes.max(initial=0.) or 1.
     limits = (-maximum if component == "normal" else 0., maximum)
-    # Apply opacity through the same linear Pa lookup table for points and
-    # faces. Use distance from zero so the signed component fades symmetrically.
-    colors = pv.LookupTable(cmap=colormap, scalar_range=limits, nan_color=missing_color)
+    colors = pv.LookupTable(cmap=colormap, scalar_range=limits, nan_color=missing_color, n_values=512)
     colors.nan_opacity = missing_opacity
     levels = np.linspace(*limits, colors.n_values)
-    opacity = .06 + .94 * np.clip(np.abs(levels) / (.12 * limits[1]), 0, 1)
+    relative = levels / maximum
+    if log_scale:
+        # Warp the palette and keep the data and colorbar in Pa. log1p
+        # preserves zero and symmetric colors for signed normal tractions.
+        palette = np.sign(relative) * np.log1p(100 * np.abs(relative)) / np.log1p(100)
+        if component == "normal":
+            palette = (palette + 1) / 2
+        colors.values = plt.get_cmap(colormap)(palette, bytes=True)
+    # Keep the same fade near zero in both display modes.
+    opacity = .06 + .94 * np.clip(np.abs(relative) / .12, 0, 1)
     colors.apply_opacity(np.rint(opacity * 255).astype(np.uint8))
     mesh_options = dict(scalars="traction", cmap=colors, clim=limits,
                         lighting=False, scalar_bar_args={"title": title, "fmt": "%.3g",
@@ -256,7 +266,8 @@ def showVectorField(plotter: QtInteractor, obj: Solver, field: np.ndarray, name:
             arrows = None
             if np.any(np.isfinite(magnitudes) & (magnitudes > 0)):
                 norm_stack_size = np.abs(np.max(obj_R) - np.min(obj_R))
-                maximum = np.nanmax(magnitudes) if scalebar_max is None else scalebar_max
+                # The force color limit must not change glyph sizes.
+                maximum = np.nanmax(magnitudes) if name == "forces" or scalebar_max is None else scalebar_max
                 factor = factor * norm_stack_size / maximum
                 arrows = point_cloud.glyph(orient=name, scale=name + "_mag2", factor=factor)
 
@@ -344,7 +355,7 @@ def showVectorField(plotter: QtInteractor, obj: Solver, field: np.ndarray, name:
             mask_opacity = 0. if segmentation_view == "off" else segmentation_opacity
             _draw_surface_tractions(plotter, getattr(obj, "surface_tractions", None), traction_component,
                                     nodes_m=obj.nodes if traction_component and traction_on_nodes else None,
-                                    scalebar_max=scalebar_max, missing_color=segmentation_color,
+                                    scalebar_max=scalebar_max, log_scale=log_scale, missing_color=segmentation_color,
                                     missing_opacity=mask_opacity)
 
         plotter.remove_bounds_axes()

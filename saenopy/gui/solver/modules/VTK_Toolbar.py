@@ -61,8 +61,12 @@ class VTK_Toolbar(QtWidgets.QWidget):
                                                      tooltip="Automatically choose the maximum for the color scale.")
             #self.auto_scale = QtShortCuts.QInputBool(None, "auto color", True, tooltip="Automatically choose the maximum for the color scale.")
             self.auto_scale.setValue(True)
-            self.auto_scale.valueChanged.connect(self.scale_max_changed)
-            self.scale_max = QtShortCuts.QInputString(None, "", 1000 if self.is_force_plot else 10, type=float, tooltip="Set the maximum of the color scale.")
+            self.scale_max = QtShortCuts.QInputString(
+                None, "", "" if traction_controls else (1000 if self.is_force_plot else 10), type=float,
+                none_value=None if self.is_force_plot else "None",
+                tooltip="Set the maximum of the color scale.")
+            self.auto_scale.valueChanged.connect(
+                self.force_auto_scale_changed if traction_controls else self.scale_max_changed)
             self.scale_max.valueChanged.connect(self.scale_max_changed)
             self.scale_max.setDisabled(self.auto_scale.value())
             if self.is_force_plot is True:
@@ -81,7 +85,8 @@ class VTK_Toolbar(QtWidgets.QWidget):
 
             if traction_controls:
                 self.traction_auto_scale = QtShortCuts.QInputBool(
-                    None, "", True, icon=auto_scale_icons, tooltip="Automatically scale the traction colors.")
+                    None, "", True, icon=auto_scale_icons,
+                    tooltip="Use the 99th percentile of absolute values for the active traction component.")
                 self.traction_scale_max = QtShortCuts.QInputString(
                     None, "", 10, type=float, unit="Pa", none_value=None,
                     tooltip="Set the maximum of the traction color scale. Leave empty to scale automatically.")
@@ -156,7 +161,9 @@ class VTK_Toolbar(QtWidgets.QWidget):
                 self.use_surface.valueChanged.connect(self.update_display)
 
             if self.is_force_plot:
-                self.use_log = QtShortCuts.QInputBool(None, "log", value=True, tooltip="Display arrow length and color in logarithmic scale.")
+                tooltip = ("Use logarithmic scaling for force arrows or traction colors." if traction_controls
+                           else "Display arrow length and color in logarithmic scale.")
+                self.use_log = QtShortCuts.QInputBool(None, "log", value=True, tooltip=tooltip)
                 self.use_log.valueChanged.connect(self.update_display)
 
             if traction_controls:
@@ -305,6 +312,16 @@ class VTK_Toolbar(QtWidgets.QWidget):
                 self.arrow_scale.setValue(value)
                 self.update_display()
 
+    def force_auto_scale_changed(self, automatic):
+        maximum = getattr(self.plotter, "auto_value", None)
+        if (not automatic and self.getScaleMax() is None
+                and maximum is not None and np.isfinite(maximum) and maximum > 0):
+            if self.use_log.value():
+                maximum = 10.**maximum
+            self.scale_max.setValue(float(f"{maximum:.4g}"), send_signal=True)
+            return
+        self.scale_max_changed()
+
     def scale_max_changed(self):
         self.scale_max.setDisabled(self.auto_scale.value())
         if getattr(self.plotter, "auto_value", None) is not None:
@@ -318,9 +335,16 @@ class VTK_Toolbar(QtWidgets.QWidget):
     def getScaleMax(self):
         if self.auto_scale.value():
             return None
-        if self.is_force_plot and self.use_log.value():
-            return np.log10(self.scale_max.value())
-        return self.scale_max.value()
+        try:
+            maximum = self.scale_max.value()
+        except ValueError:
+            return None
+        if self.is_force_plot:
+            if maximum is None or not np.isfinite(maximum) or maximum <= 0:
+                return None
+            if self.use_log.value():
+                return np.log10(maximum) if maximum > 1 else None
+        return maximum
 
     def segmentation_view(self, mesh):
         preview = getattr(mesh, "_segmentation_preview", None)

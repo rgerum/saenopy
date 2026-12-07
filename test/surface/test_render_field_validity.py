@@ -448,6 +448,70 @@ def test_traction_color_scale_follows_manual_limit_in_pa(gui_window, traction_se
     assert viewer.plotter.scalar_bars[magnitude].GetLookupTable().GetRange() == pytest.approx((0., 8.))
 
 
+@pytest.mark.parametrize("log", [False, True])
+def test_force_color_limit_and_arrow_size_are_independent(gui_window, traction_series, log):
+    viewer = gui_window.tab5
+    toolbar = viewer.vtk_toolbar
+    toolbar.show_image.setValue(0)
+    toolbar.use_log.setValue(log)
+    viewer.setResult(traction_series)
+    viewer.current_tab_selected = True
+    viewer.update_display()
+
+    actor = viewer.plotter.actors["arrows"]
+    points = np.array(actor.mapper.GetInput().points, copy=True)
+    automatic = actor.mapper.scalar_range[1]
+    toolbar.auto_scale.button.click()
+    assert toolbar.scale_max.value() == pytest.approx(10**automatic if log else automatic, rel=5e-4)
+    toolbar.scale_max.setValue(10., send_signal=True)
+    actor = viewer.plotter.actors["arrows"]
+    assert actor.mapper.scalar_range == pytest.approx((0., 1. if log else 10.))
+    np.testing.assert_array_equal(actor.mapper.GetInput().points, points)
+
+    toolbar.arrow_scale.setValue(.5, send_signal=True)
+    assert not np.array_equal(viewer.plotter.actors["arrows"].mapper.GetInput().points, points)
+    toolbar.auto_scale.button.click()
+    toolbar.auto_scale.button.click()
+    assert toolbar.scale_max.value() == 10.
+
+
+@pytest.mark.parametrize("mode, component", [(1, "magnitude"), (2, "normal"), (3, "tangential")])
+def test_traction_auto_scale_and_log_colors_keep_physical_pa(gui_window, traction_series, mode, component):
+    viewer = gui_window.tab5
+    toolbar = viewer.vtk_toolbar
+    toolbar.show_image.setValue(0)
+    toolbar.use_log.setValue(False)
+    data = traction_series.solvers[0].mesh.surface_tractions
+    values = np.r_[np.linspace(0., 100., 101), 10000., np.nan]
+    data["faces"] = np.resize(data["faces"], (len(values), 3))
+    signed = values.copy()
+    signed[1::2] *= -1
+    data["normal_traction_pa"] = signed
+    data["tangential_magnitude_pa"] = values
+    data["traction_pa"] = np.column_stack((values, np.zeros((len(values), 2))))
+
+    viewer.setResult(traction_series)
+    viewer.current_tab_selected = True
+    viewer.update_display()
+    for _ in range(mode):
+        toolbar.use_tractions.button.click()
+
+    expected_pa = signed if component == "normal" else values
+    upper = np.nanpercentile(np.abs(expected_pa), 99)
+    limits = (-upper if component == "normal" else 0., upper)
+    actor = viewer.plotter.actors["surface_tractions"]
+    assert actor.mapper.lookup_table.scalar_range == pytest.approx(limits)
+    linear = np.array(actor.mapper.lookup_table.values, copy=True)
+    toolbar.use_log.checkbox.click()
+    actor = viewer.plotter.actors["surface_tractions"]
+    assert actor.mapper.lookup_table.scalar_range == pytest.approx(limits)
+    np.testing.assert_allclose(actor.mapper.GetInput().cell_data["traction"], expected_pa)
+    logarithmic = np.asarray(actor.mapper.lookup_table.values)
+    assert not np.array_equal(logarithmic[:, :3], linear[:, :3])
+    np.testing.assert_array_equal(logarithmic[:, 3], linear[:, 3])
+    np.testing.assert_array_equal(logarithmic[[0, -1]], linear[[0, -1]])
+
+
 @pytest.mark.parametrize("parallel", [False, True])
 def test_fitted_and_forces_share_zoom_and_fem_box(gui_window, parallel):
     result = example_result()
