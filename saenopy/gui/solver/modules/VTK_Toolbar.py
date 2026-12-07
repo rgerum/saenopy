@@ -42,6 +42,7 @@ class VTK_Toolbar(QtWidgets.QWidget):
         vtk_toolbars.append(self)
 
         self.is_force_plot = center
+        has_segmentation_controls = segmentation_controls or traction_controls
 
         with QtShortCuts.QHBoxLayout(self) as layout0:
             layout0.setContentsMargins(0, 0, 0, 0)
@@ -90,7 +91,8 @@ class VTK_Toolbar(QtWidgets.QWidget):
                 self.traction_scale_max.hide()
 
             self.window_scale = QtWidgets.QWidget()
-            self.window_scale.setWindowTitle("Saenopy - Arrow Scale")
+            self.window_scale.setWindowTitle(
+                "Saenopy - Display Settings" if has_segmentation_controls else "Saenopy - Arrow Scale")
             with QtShortCuts.QVBoxLayout(self.window_scale):
                 self.arrow_scale = QtShortCuts.QInputNumber(None, "arrow scale", 1, 0.01, 40, use_slider=True, log_slider=True)  ## Extend Slider Max here
                 if self.arrow_scale.value() is None:
@@ -117,15 +119,28 @@ class VTK_Toolbar(QtWidgets.QWidget):
                 self.colormap_chooser2.valueChanged.connect(
                     lambda value: shared_properties.change_property("colormap_chooser2" + addition, value, self))
                 shared_properties.add_property("colormap_chooser2"+addition, self)
+                if has_segmentation_controls:
+                    self.surface_opacity = QtShortCuts.QInputNumber(
+                        None, "Surface opacity", 14 if self.is_force_plot else 24,
+                        0, 100, use_slider=True, float=False, unit="%",
+                        tooltip="Set the opacity of the uncolored segmentation surface.")
+                    self.surface_color = QtShortCuts.QInputColor(
+                        None, "Surface color", "#d3d3d3",
+                        tooltip="Choose the color of the uncolored segmentation surface.")
+                    for control in (self.surface_opacity, self.surface_color):
+                        control.valueChanged.connect(self.update_display)
+                        control.hide()
             self.button_arrow_scale = QtShortCuts.QPushButton(None, "", lambda x: self.window_scale.show())
             self.button_arrow_scale.setIcon(resource_icon("arrowscale.ico"))
+            if has_segmentation_controls:
+                self.button_arrow_scale.setToolTip("Adjust arrows and segmentation display.")
 
             self.use_nans = QtShortCuts.QInputBool(None, "", icon=[
                 resource_icon("nan0.ico"),
                 resource_icon("nan1.ico"),
             ], group=False, tooltip="Display nodes which do not have values associated as gray dots.")
 
-            if segmentation_controls or traction_controls:
+            if has_segmentation_controls:
                 self.use_surface = QtShortCuts.QInputBool(None, "", 0, icon=["Seg."] * 3)
                 button = self.use_surface.button
                 button.clicked.connect(self.update_display)
@@ -310,8 +325,11 @@ class VTK_Toolbar(QtWidgets.QWidget):
     def segmentation_view(self, mesh):
         preview = getattr(mesh, "_segmentation_preview", None)
         mask = preview[2] if preview is not None else getattr(mesh, "cell_boundary_mask", None)
+        has_surface = preview is not None or getattr(mesh, "surface_tractions", None) is not None
+        self.surface_opacity.setVisible(has_surface)
+        self.surface_color.setVisible(has_surface)
         modes = [0]
-        if preview is not None or getattr(mesh, "surface_tractions", None) is not None:
+        if has_surface:
             modes.append(1)
         if mask is not None and np.any(mask):
             modes.append(2)
@@ -327,6 +345,10 @@ class VTK_Toolbar(QtWidgets.QWidget):
         self.use_surface.button.setToolTip(("Hide segmentation.", "Show the segmented surface.",
                                             "Show the FEM surface nodes.")[next_mode])
         return ("off", "surface", "points")[mode]
+
+    def segmentation_style(self):
+        return dict(segmentation_color=self.surface_color.value(),
+                    segmentation_opacity=self.surface_opacity.value() / 100)
 
     def set_traction_scale_visible(self, visible):
         if visible and self.traction_auto_scale.isHidden():

@@ -221,7 +221,13 @@ def test_traction_view_switches_fields_and_hides_on_legacy_frame(gui_window, tra
         assert "arrows" not in viewer.plotter.actors
     seg_button.click()
     assert toolbar.use_surface.value() == 0
-    assert toolbar.use_tractions.value() == 0
+    assert toolbar.use_tractions.value() == 3
+    assert traction_button.text() == "Tractions"
+    assert "arrows" not in viewer.plotter.actors
+    assert list(viewer.plotter.scalar_bars.keys()) == ["Tangential traction (Pa)"]
+    assert viewer.plotter.actors["surface_tractions"].mapper.lookup_table.GetNanColor()[3] == 0
+
+    traction_button.click()
     assert traction_button.text() == "Forces"
     assert "surface_tractions" not in viewer.plotter.actors
     assert "arrows" in viewer.plotter.actors
@@ -232,14 +238,15 @@ def test_traction_view_switches_fields_and_hides_on_legacy_frame(gui_window, tra
     traction = actor.GetMapper().GetInput().GetCellData().GetScalars()
     assert traction.GetTuple1(0) == pytest.approx(np.sqrt(13))
     assert np.isnan(traction.GetTuple1(1))
-    assert actor.mapper.lookup_table.GetNanColor()[3] == pytest.approx(.18, abs=1 / 255)
+    assert actor.mapper.lookup_table.GetNanColor()[3] == pytest.approx(.14, abs=1 / 255)
     seg_button.click()
     assert toolbar.use_surface.value() == 2
     np.testing.assert_allclose(viewer.plotter.actors["surface_tractions"].GetBounds(), sphere_bounds)
     seg_button.click()
     traction_button.click()
-    traction_button.click()
+    assert toolbar.use_surface.value() == 0
     assert list(viewer.plotter.scalar_bars.keys()) == ["Normal traction (Pa)"]
+    seg_button.click()
     traction_button.click()
     assert list(viewer.plotter.scalar_bars.keys()) == ["Tangential traction (Pa)"]
     viewer.t_slider.setValue(1)
@@ -263,9 +270,7 @@ def test_traction_view_switches_fields_and_hides_on_legacy_frame(gui_window, tra
     assert "arrows" in viewer.plotter.actors and "border" in viewer.plotter.actors
     viewer.t_slider.setValue(0)
     assert not toolbar.use_tractions.isHidden()
-    assert "arrows" in viewer.plotter.actors and "surface_tractions" not in viewer.plotter.actors
-    for _ in range(3):
-        traction_button.click()
+    assert list(viewer.plotter.scalar_bars.keys()) == ["Tangential traction (Pa)"]
     assert "surface_tractions" in viewer.plotter.actors
     toolbar.use_tractions.button.click()
     assert "surface_tractions" not in viewer.plotter.actors
@@ -308,11 +313,14 @@ def test_deformations_cycle_segmentation_from_the_solver(gui_window, traction_se
     assert "arrows" in actors
 
     seg.button.click()
-    surface = viewer.plotter.actors["segmentation_surface"].mapper.GetInput()
-    np.testing.assert_allclose(surface.GetPoint(0), offset_um)
+    surface = viewer.plotter.actors["segmentation_surface"]
+    np.testing.assert_allclose(surface.mapper.GetInput().GetPoint(0), offset_um)
+    assert surface.GetProperty().GetOpacity() == pytest.approx(.24)
     assert "surface_nodes" not in viewer.plotter.actors
     seg.button.click()
-    bounds = np.asarray(viewer.plotter.actors["surface_nodes"].GetBounds()).reshape(3, 2)
+    nodes = viewer.plotter.actors["surface_nodes"]
+    assert nodes.GetProperty().GetOpacity() == pytest.approx(.85)
+    bounds = np.asarray(nodes.GetBounds()).reshape(3, 2)
     expected = mesh.nodes[mesh.cell_boundary_mask].mean(axis=0) * 1e6 + offset_um
     np.testing.assert_allclose(bounds.mean(axis=1), expected, atol=1e-6)
     assert "segmentation_surface" not in viewer.plotter.actors
@@ -351,6 +359,38 @@ def test_segmentation_preview_keeps_box_with_surface_and_nodes(gui_window, tract
     toolbar.use_surface.button.click()
     assert "surface_nodes" in viewer.plotter.actors
     np.testing.assert_allclose(viewer.plotter.actors["border"].GetBounds(), bounds)
+
+
+@pytest.mark.parametrize("tab", ["tab4", "tab5"])
+def test_surface_display_settings_update_the_overlay(gui_window, traction_series, monkeypatch, tab):
+    from qtpy import QtGui, QtWidgets
+
+    viewer = getattr(gui_window, tab)
+    toolbar = viewer.vtk_toolbar
+    toolbar.show_image.setValue(0)
+    viewer.setResult(traction_series)
+    viewer.current_tab_selected = True
+    viewer.update_display()
+    toolbar.use_surface.button.click()
+    initial_opacity = .14 if tab == "tab5" else .24
+    assert viewer.plotter.actors["segmentation_surface"].GetProperty().GetOpacity() == initial_opacity
+
+    toolbar.surface_opacity.slider.setValue(42)
+    color = QtGui.QColor("#da8052")
+    monkeypatch.setattr(QtWidgets.QColorDialog, "getColor", lambda *args: color)
+    toolbar.surface_color.button.click()
+    overlay = viewer.plotter.actors["segmentation_surface"].GetProperty()
+    assert overlay.GetOpacity() == pytest.approx(.42)
+    np.testing.assert_allclose(overlay.GetColor(), color.getRgbF()[:3])
+
+    if tab == "tab5":
+        toolbar.use_tractions.button.click()
+        colors = viewer.plotter.actors["surface_tractions"].mapper.lookup_table
+        np.testing.assert_allclose(colors.GetNanColor(), (*color.getRgbF()[:3], .42), atol=1 / 255)
+        assert np.asarray(colors.values)[-1, -1] == 255
+
+    viewer.t_slider.setValue(1)  # Saved mask only, with no triangulated surface.
+    assert toolbar.surface_opacity.isHidden() and toolbar.surface_color.isHidden()
 
 
 @pytest.mark.parametrize("geometry", ["points", "surface"])

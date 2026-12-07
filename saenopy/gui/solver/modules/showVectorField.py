@@ -66,8 +66,8 @@ def _surface_node_spheres(points):
     return points.glyph(geom=sphere, scale=False, orient=False)
 
 
-def _draw_surface_nodes(plotter, obj, show_surface, *, show_preview_mesh=True, offset_um=None):
-    """Draw the surface-regularization nodes (``obj.cell_boundary_mask``) as solid
+def _draw_surface_nodes(plotter, obj, show_surface, *, show_preview_mesh=True, offset_um=None, opacity=1.):
+    """Draw the surface-regularization nodes (``obj.cell_boundary_mask``) as
     cyan SPHERES, or remove them. Called from INSIDE showVectorField so it shares the
     same (deferred) render as the NaN dots -- that is why an earlier post-hoc overlay
     stayed invisible. Real spheres (not screen-space points) are used because the
@@ -95,11 +95,11 @@ def _draw_surface_nodes(plotter, obj, show_surface, *, show_preview_mesh=True, o
     pts = np.asarray(obj.nodes)[mask] * 1e6      # µm, matching showVectorField
     if offset_um is not None:
         pts += offset_um
-    plotter.add_mesh(_surface_node_spheres(pv.PolyData(pts)), color="cyan", show_scalar_bar=False,
+    plotter.add_mesh(_surface_node_spheres(pv.PolyData(pts)), color="cyan", opacity=opacity, show_scalar_bar=False,
                      name="surface_nodes", render=False)
 
 
-def _draw_segmentation_surface(plotter, obj, *, offset_um=None):
+def _draw_segmentation_surface(plotter, obj, *, offset_um=None, color="lightgray", opacity=.18):
     preview = getattr(obj, "_segmentation_preview", None)
     data = getattr(obj, "surface_tractions", None)
     if preview is not None:
@@ -111,11 +111,12 @@ def _draw_segmentation_surface(plotter, obj, *, offset_um=None):
     if offset_um is not None:
         vertices_um = vertices_um + offset_um
     surface = pv.PolyData.from_regular_faces(vertices_um, faces)
-    plotter.add_mesh(surface, color="lightgray", opacity=.18, lighting=False, show_scalar_bar=False,
+    plotter.add_mesh(surface, color=color, opacity=opacity, lighting=False, show_scalar_bar=False,
                      name="segmentation_surface", render=False)
 
 
-def _draw_surface_tractions(plotter, data, component, *, nodes_m=None, scalebar_max=None):
+def _draw_surface_tractions(plotter, data, component, *, nodes_m=None, scalebar_max=None,
+                            missing_color="lightgray", missing_opacity=.18):
     plotter.renderer.remove_actor("surface_tractions", render=False)
     if data is None or component is None:
         return
@@ -138,8 +139,8 @@ def _draw_surface_tractions(plotter, data, component, *, nodes_m=None, scalebar_
     limits = (-maximum if component == "normal" else 0., maximum)
     # Apply opacity through the same linear Pa lookup table for points and
     # faces. Use distance from zero so the signed component fades symmetrically.
-    colors = pv.LookupTable(cmap=colormap, scalar_range=limits, nan_color="lightgray")
-    colors.nan_opacity = .18
+    colors = pv.LookupTable(cmap=colormap, scalar_range=limits, nan_color=missing_color)
+    colors.nan_opacity = missing_opacity
     levels = np.linspace(*limits, colors.n_values)
     opacity = .06 + .94 * np.clip(np.abs(levels) / (.12 * limits[1]), 0, 1)
     colors.apply_opacity(np.rint(opacity * 255).astype(np.uint8))
@@ -181,14 +182,16 @@ def showVectorField2(self, M, points_name, *, segmentation_mesh=None, segmentati
                     colormap2=self.vtk_toolbar.colormap_chooser2.value(),
                     stack_shape=stack_shape,
                     segmentation_view=self.vtk_toolbar.segmentation_view(segmentation_mesh),
-                    segmentation_mesh=segmentation_mesh, segmentation_offset_um=segmentation_offset_um)
+                    segmentation_mesh=segmentation_mesh, segmentation_offset_um=segmentation_offset_um,
+                    segmentation_points_opacity=.85, **self.vtk_toolbar.segmentation_style())
 
 
 def showVectorField(plotter: QtInteractor, obj: Solver, field: np.ndarray, name: str, center=None, center_color="m", show_nan=True, stack_shape=None,
                     show_all_points=False, factor=.1, scalebar_max=None, display_image=None, show_grid=True,
                     colormap="turbo", colormap2=None, stack_min_max=None, arrow_opacity=1, skip=1, log_scale=False,
                     show_surface=False, *, traction_component=None, traction_on_nodes=False,
-                    segmentation_view=None, segmentation_mesh=None, segmentation_offset_um=None):
+                    segmentation_view=None, segmentation_mesh=None, segmentation_offset_um=None,
+                    segmentation_color="lightgray", segmentation_opacity=.18, segmentation_points_opacity=1.):
     # ensure that the image is either with color channels or no channels
     if (display_image is not None) and (display_image[0].shape[2] == 1):
         display_image[0] = display_image[0][:, :, 0]
@@ -331,13 +334,18 @@ def showVectorField(plotter: QtInteractor, obj: Solver, field: np.ndarray, name:
         overlay_mesh = obj if segmentation_mesh is None else segmentation_mesh
         show_nodes = show_surface if segmentation_view is None else segmentation_view == "points"
         _draw_surface_nodes(plotter, overlay_mesh, show_nodes and traction_component is None,
-                            show_preview_mesh=segmentation_view is None, offset_um=segmentation_offset_um)
+                            show_preview_mesh=segmentation_view is None, offset_um=segmentation_offset_um,
+                            opacity=segmentation_points_opacity)
         if segmentation_view == "surface" and traction_component is None:
-            _draw_segmentation_surface(plotter, overlay_mesh, offset_um=segmentation_offset_um)
+            _draw_segmentation_surface(plotter, overlay_mesh, offset_um=segmentation_offset_um,
+                                       color=segmentation_color, opacity=segmentation_opacity)
         if traction_component is not None or "surface_tractions" in plotter.actors:
+            # Seg. off hides the neutral mask and keeps the colored interface.
+            mask_opacity = 0. if segmentation_view == "off" else segmentation_opacity
             _draw_surface_tractions(plotter, getattr(obj, "surface_tractions", None), traction_component,
                                     nodes_m=obj.nodes if traction_component and traction_on_nodes else None,
-                                    scalebar_max=scalebar_max)
+                                    scalebar_max=scalebar_max, missing_color=segmentation_color,
+                                    missing_opacity=mask_opacity)
 
         plotter.remove_bounds_axes()
 

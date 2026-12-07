@@ -59,7 +59,7 @@ class TabForces(TabModule):
                 self.vtk_toolbar.use_tractions.button.clicked.connect(self._traction_mode_clicked)
 
     def _traction_mode_clicked(self):
-        if self.vtk_toolbar.use_tractions.value() and self.vtk_toolbar.use_surface.value() == 0:
+        if self.vtk_toolbar.use_tractions.value() == 1 and self.vtk_toolbar.use_surface.value() == 0:
             self.vtk_toolbar.use_surface.setValue(1)
         self.update_display()
 
@@ -123,8 +123,6 @@ class TabForces(TabModule):
         toolbar = self.vtk_toolbar
         segmentation_view = toolbar.segmentation_view(mesh)
         toolbar.use_tractions.setVisible(has_tractions)
-        if has_tractions and segmentation_view == "off":
-            toolbar.use_tractions.setValue(0)
         traction_component = TRACTION_COMPONENTS[toolbar.use_tractions.value()] if has_tractions else None
         show_tractions = traction_component is not None
         toolbar.set_traction_scale_visible(show_tractions)
@@ -166,6 +164,7 @@ class TabForces(TabModule):
                 fmag = np.linalg.norm(M.mesh.forces, axis=1)
                 has_forces = bool(np.any(np.isfinite(fmag)) and np.nanmax(fmag) > 0)
 
+            segmentation_style = toolbar.segmentation_style()
             if has_forces:
                 if M.mesh.regularisation_mask is not None:
                     f = -M.mesh.forces * M.mesh.regularisation_mask[:, None]
@@ -179,7 +178,7 @@ class TabForces(TabModule):
                                 scalebar_max=self.vtk_toolbar.getScaleMax(), show_nan=self.vtk_toolbar.use_nans.value(),
                                 display_image=display_image, show_grid=self.vtk_toolbar.show_grid.value(),
                                 stack_shape=stack_shape, log_scale=self.vtk_toolbar.use_log.value(),
-                                segmentation_view=segmentation_view)
+                                segmentation_view=segmentation_view, **segmentation_style)
             else:
                 mesh_bounds = None
                 if show_tractions or segmentation_view != "off":
@@ -193,7 +192,7 @@ class TabForces(TabModule):
                                 stack_shape=stack_shape, stack_min_max=mesh_bounds, segmentation_view=segmentation_view,
                                 scalebar_max=traction_max,
                                 traction_component=traction_component,
-                                traction_on_nodes=segmentation_view == "points")
+                                traction_on_nodes=segmentation_view == "points", **segmentation_style)
             if cam_pos is not None:
                 self.plotter.camera_position = cam_pos
         else:
