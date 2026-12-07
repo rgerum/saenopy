@@ -30,7 +30,7 @@ iteration earlier.
 rel. conv. crit.
 ----------------
 Stops fitting when the relative standard deviations of the displacement error and weighted force penalty
-over the last 15 updates both fall below this value.
+over the last 15 updates both fall below this value. This stopping rule applies to both Classic and Surface fits.
 
 prev_t_as_start
 ---------------

@@ -624,6 +624,7 @@ class Regularizer(PipelineModule):
                 params.setdefault(key, value)
         params.setdefault("surface", (result.solve_parameters or {}).get("surface", False))
         params.pop("cg_maxiter_factor", None)
+        params.pop("surface_min_iterations", None)
         params.setdefault("seg_smoothing_sigma_um", DEFAULT_SMOOTHING_SIGMA_UM)
         channels = (getattr(result.stacks[0], "channels", None) or []) if result.stacks else []
         params.setdefault("seg_channel", 1 if len(channels) > 1 else 0)
@@ -705,7 +706,7 @@ class Regularizer(PipelineModule):
         # params with convert text Nones to real Nones
         export_solve_parameters = {
             key: value for key, value in self.result.solve_parameters_tmp.items()
-            if key not in {"surface_area_method", "cg_maxiter_factor"}
+            if key not in {"surface_area_method", "cg_maxiter_factor", "surface_min_iterations"}
         }
         export_solve_parameters["physical_normalization"] = True
         export_solve_parameters.setdefault("solver_precision", 1e-18)

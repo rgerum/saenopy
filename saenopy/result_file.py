@@ -321,7 +321,7 @@ class SolveParametersDict(TypedDict, total=False):
     physical_normalization: bool
     alpha_reference_element_size_um: float
     scaling_exponent: float
-    surface_min_iterations: int
+    surface_min_iterations: int  # Legacy metadata for loading older results.
     exclude_cell_interior: bool
     solver_precision: float
     
@@ -592,7 +592,6 @@ class Result(Saveable):
                     seg_threshold_method=sr.DEFAULT_THRESHOLD_METHOD,
                     seg_threshold_factor=sr.DEFAULT_THRESHOLD_FACTOR,
                     seg_dilate_layers=1,
-                    surface_min_iterations=sr.DEFAULT_MIN_ITERATIONS,
                     exclude_cell_interior=False)
                 for key, value in defaults.items():
                     sp.setdefault(key, value)

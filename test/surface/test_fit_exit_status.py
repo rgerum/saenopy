@@ -18,13 +18,36 @@ def test_old_experimental_settings_do_not_stop_a_refit(monkeypatch):
     assert 'max_time_seconds' not in result.solve_parameters
 
 
+@pytest.mark.parametrize("surface", [False, True])
+def test_refit_uses_shared_plateau_rule_with_legacy_surface_minimum(monkeypatch, tmp_path, surface):
+    result = example_result()
+    fit_result(result)
+    result.solve_parameters["surface_min_iterations"] = 60
+    result.solvers[0].regularisation_parameters["surface_min_iterations"] = 60
+    path = tmp_path / "legacy_surface_minimum.saenopy"
+    result.save(path)
+    loaded = Result.load(path)
+    assert loaded.solve_parameters["surface_min_iterations"] == 60
+    solver = loaded.solvers[0]
+    assert solver.regularisation_parameters["surface_min_iterations"] == 60
+    monkeypatch.setattr(solver, "_solve_regularization_cg", lambda *_: 0.)
+    geometry = dict(mask=np.array([True, True, False, False]), inside=np.zeros(4, dtype=bool),
+                    area_m2=2e-10, threshold=1.)
+    fit_result(loaded, parameters=dict(surface=surface, max_iterations=80), prepared_surface=geometry)
+    assert len(solver.regularisation_results) - 1 == 15
+    assert solver.regularisation_parameters["stop_reason"] == "objective_plateau"
+    assert "surface_min_iterations" not in loaded.solve_parameters
+    assert "surface_min_iterations" not in solver.regularisation_parameters
+
+
 def test_export_omits_retired_settings_without_modifying_result():
     from saenopy.gui.solver.modules.Regularizer import Regularizer
-    old = dict(stop_on_stagnation=True, max_time_seconds=2.)
+    old = dict(stop_on_stagnation=True, max_time_seconds=2., surface_min_iterations=60)
     result = SimpleNamespace(solve_parameters_tmp=old.copy(), material_parameters_tmp=dict(k=1000))
     imports, code = Regularizer.get_code(SimpleNamespace(result=result))
     compile(imports + code, '<export>', 'exec')
     assert 'stop_on_stagnation' not in code and 'max_time_seconds' not in code
+    assert 'surface_min_iterations' not in code
     assert result.solve_parameters_tmp == old
 
 

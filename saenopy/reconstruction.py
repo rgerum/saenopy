@@ -173,13 +173,12 @@ def fit_result(result, index=0, *, parameters=None, material_parameters=None,
     """
     params = dict(result.solve_parameters or {})
     params.update(parameters or {})
-    for obsolete in ("surface_area_method", "cg_maxiter_factor"):
+    for obsolete in ("surface_area_method", "cg_maxiter_factor", "surface_min_iterations"):
         params.pop(obsolete, None)
     if params.get("surface", False):
         params["physical_normalization"] = True
     params.setdefault("alpha_reference_element_size_um", pr.DEFAULT_REFERENCE_ELEMENT_SIZE_UM)
     params.setdefault("scaling_exponent", pr.DEFAULT_SCALING_EXPONENT)
-    params.setdefault("surface_min_iterations", sr.DEFAULT_MIN_ITERATIONS)
     params.setdefault("solver_precision", 1e-18)
     # Remove unreleased experimental controls when refitting saved V9/V10 results.
     params.pop("stop_on_stagnation", None)
@@ -220,8 +219,6 @@ def fit_result(result, index=0, *, parameters=None, material_parameters=None,
                   max_iterations=int(params.get("max_iterations", 300)),
                   rel_conv_crit=float(params.get("rel_conv_crit", 0.01)),
                   callback=callback, cancel_signal=cancel_signal, verbose=verbose)
-    if surface:
-        kwargs["i_min"] = min(int(params["surface_min_iterations"]), kwargs["max_iterations"])
     if params.get("physical_normalization", False):
         pr.solve_regularized(
             solver, alpha=float(params.get("alpha", 1e10)),
@@ -237,7 +234,6 @@ def fit_result(result, index=0, *, parameters=None, material_parameters=None,
     if geometry is not None:
         solver.regularisation_parameters["segmentation_threshold"] = geometry["threshold"]
         solver.regularisation_parameters["surface_is_open"] = bool(geometry.get("open_surface", False))
-    solver.regularisation_parameters["surface_min_iterations"] = kwargs.get("i_min", 12)
     if surface and "interface" in geometry and not solver.regularisation_parameters.get("cancelled", False):
         try:
             solver.mesh.surface_tractions = compute_surface_tractions(
