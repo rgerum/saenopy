@@ -148,6 +148,7 @@ class TabForces(TabModule):
         show_tractions = has_tractions and toolbar.use_tractions.value()
         self.traction_component.setVisible(show_tractions)
         self.traction_geometry.setVisible(show_tractions)
+        toolbar.set_traction_scale_visible(bool(show_tractions))
         if M is not None:
             cam_pos = None
             if self.plotter.camera_position is not None and CamPos.cam_pos_initialized is True:
@@ -216,7 +217,8 @@ class TabForces(TabModule):
                 mesh_bounds = None
                 if show_tractions or segmentation_view == "surface":
                     mesh_bounds = (mesh.nodes.min(axis=0) * 1e6, mesh.nodes.max(axis=0) * 1e6)
-                traction_max = toolbar.scale_max.value() if show_tractions and not toolbar.auto_scale.value() else None
+                traction_max = (toolbar.traction_scale_max.value()
+                                if show_tractions and not toolbar.traction_auto_scale.value() else None)
                 showVectorField(self.plotter, M.mesh, None, "forces",
                                 display_image=display_image,
                                 colormap2=self.vtk_toolbar.colormap_chooser2.value(),

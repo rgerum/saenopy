@@ -52,10 +52,12 @@ class VTK_Toolbar(QtWidgets.QWidget):
             self.plotter.theme = self.theme_values[2]
             self.plotter.set_background("black")
 
-            self.auto_scale = QtShortCuts.QInputBool(None, "", icon=[
+            auto_scale_icons = [
                 resource_icon("autoscale0.ico"),
                 resource_icon("autoscale1.ico"),
-            ], group=False, tooltip="Automatically choose the maximum for the color scale.")
+            ]
+            self.auto_scale = QtShortCuts.QInputBool(None, "", icon=auto_scale_icons,
+                                                     tooltip="Automatically choose the maximum for the color scale.")
             #self.auto_scale = QtShortCuts.QInputBool(None, "auto color", True, tooltip="Automatically choose the maximum for the color scale.")
             self.auto_scale.setValue(True)
             self.auto_scale.valueChanged.connect(self.scale_max_changed)
@@ -75,6 +77,16 @@ class VTK_Toolbar(QtWidgets.QWidget):
                 self.scale_max.valueChanged.connect(
                     lambda value: shared_properties.change_property("scale_max", value, self))
                 shared_properties.add_property("scale_max", self)
+
+            if traction_controls:
+                self.traction_auto_scale = QtShortCuts.QInputBool(
+                    None, "", True, icon=auto_scale_icons, tooltip="Automatically scale the traction colors.")
+                self.traction_scale_max = QtShortCuts.QInputString(
+                    None, "", 10, type=float, unit="Pa", tooltip="Set the maximum of the traction color scale.")
+                self.traction_auto_scale.valueChanged.connect(self.traction_auto_scale_changed)
+                self.traction_scale_max.valueChanged.connect(self.update_display)
+                self.traction_auto_scale.hide()
+                self.traction_scale_max.hide()
 
             self.window_scale = QtWidgets.QWidget()
             self.window_scale.setWindowTitle("Saenopy - Arrow Scale")
@@ -290,6 +302,20 @@ class VTK_Toolbar(QtWidgets.QWidget):
         if self.is_force_plot and self.use_log.value():
             return np.log10(self.scale_max.value())
         return self.scale_max.value()
+
+    def set_traction_scale_visible(self, visible):
+        if visible and self.traction_auto_scale.isHidden():
+            self.traction_auto_scale.setValue(True)
+            self.traction_auto_scale.last_emited_value = True
+            self.traction_scale_max.setDisabled(True)
+        self.auto_scale.setVisible(not visible)
+        self.scale_max.setVisible(not visible)
+        self.traction_auto_scale.setVisible(visible)
+        self.traction_scale_max.setVisible(visible)
+
+    def traction_auto_scale_changed(self):
+        self.traction_scale_max.setDisabled(self.traction_auto_scale.value())
+        self.update_display()
 
     def new_plotter(self, x, no_recursion=False):
         if self.plotter.theme == x:

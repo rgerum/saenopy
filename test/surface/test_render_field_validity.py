@@ -282,22 +282,40 @@ def test_traction_color_scale_follows_manual_limit_in_pa(gui_window, traction_se
     viewer.setResult(traction_series)
     viewer.current_tab_selected = True
     viewer.traction_geometry.setValue(geometry)
-    toolbar.use_tractions.button.click()
     toolbar.auto_scale.button.click()
-    toolbar.scale_max.line_edit.setText("10")
-    toolbar.scale_max.line_edit.editingFinished.emit()
+    toolbar.scale_max.setValue(100., send_signal=True)
+    toolbar.use_tractions.button.click()
+    assert toolbar.traction_auto_scale.value()
+    assert toolbar.traction_scale_max.isHidden() is False
+    assert not toolbar.traction_scale_max.isEnabled()
+    assert toolbar.scale_max.isHidden()
+    magnitude = "Traction magnitude (Pa)"
+    assert viewer.plotter.scalar_bars[magnitude].GetLookupTable().GetRange() == pytest.approx((0., np.sqrt(13)))
+
+    toolbar.traction_auto_scale.button.click()
+    toolbar.traction_scale_max.line_edit.setText("12")
+    toolbar.traction_scale_max.line_edit.editingFinished.emit()
 
     for label, lower, automatic in (
-            ("Traction magnitude (Pa)", 0., (0., np.sqrt(13))),
-            ("Normal traction (Pa)", -10., (-3., 3.)),
+            (magnitude, 0., (0., np.sqrt(13))),
+            ("Normal traction (Pa)", -12., (-3., 3.)),
             ("Tangential traction (Pa)", 0., (0., 2.))):
         scale = viewer.plotter.scalar_bars[label]
-        assert scale.GetLookupTable().GetRange() == pytest.approx((lower, 10.))
-        toolbar.auto_scale.button.click()
+        assert scale.GetLookupTable().GetRange() == pytest.approx((lower, 12.))
+        toolbar.traction_auto_scale.button.click()
         scale = viewer.plotter.scalar_bars[label]
         assert scale.GetLookupTable().GetRange() == pytest.approx(automatic)
-        toolbar.auto_scale.button.click()
+        toolbar.traction_auto_scale.button.click()
         toolbar.use_tractions.button.click()
+
+    assert toolbar.traction_scale_max.isHidden()
+    assert not toolbar.scale_max.isHidden()
+    assert not toolbar.auto_scale.value() and toolbar.scale_max.value() == 100.
+    toolbar.use_tractions.button.click()
+    assert toolbar.traction_auto_scale.value()
+    assert viewer.plotter.scalar_bars[magnitude].GetLookupTable().GetRange() == pytest.approx((0., np.sqrt(13)))
+    toolbar.traction_auto_scale.button.click()
+    assert viewer.plotter.scalar_bars[magnitude].GetLookupTable().GetRange() == pytest.approx((0., 12.))
 
 
 @pytest.mark.parametrize("parallel", [False, True])
