@@ -43,3 +43,19 @@ decay of the deformation field is not well captured. Larger mesh sizes can lead 
 Enable **use 2D exclusion mask** to exclude selected regions from the target deformations.
 Nonzero mask pixels exclude the full Z column. Use one 2D image for all time points or a matching image series.
 In Python, pass the mask with ``ignore_mask_2d``.
+
+Fixed boundaries
+~~~~~~~~~~~~~~~~
+Use **Fixed boundaries…** to clamp selected outer faces of the solver mesh,
+for example the face at a coverslip with bonded collagen. Choose the mesh
+dimensions first and use the PIV preview to check the location of each face.
+The selection applies the next time you interpolate the mesh.
+
+Selected face nodes are held at zero displacement in all three directions.
+Saenopy saves their reactions in ``solver.mesh.forces_border``.
+This field also contains other border forces. Use the fixed-node mask
+``~solver.mesh.movable`` to select reactions from the fixed walls.
+
+In Python, pass the face names in ``mesh_parameters["fixed_boundaries"]``,
+for example ``["z_min"]`` or ``["z_min", "x_max"]``. Omit the option for
+the default mesh with movable boundary nodes.

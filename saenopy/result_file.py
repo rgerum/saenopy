@@ -285,6 +285,7 @@ class MeshParametersDict(TypedDict, total=False):
     reference_stack: str
     element_size: float
     mesh_size: Union[Tuple[float, float, float], str]
+    fixed_boundaries: list[str]  # Selected faces of the interpolation mesh.
     custom_mask: str              # optional local:N image source; nonzero XY columns are ignored
     # --- robust deformation-outlier filter (added in save version 1.8) ---
     # Optional: official old files (< 1.8) do not contain these; they are filled
@@ -632,6 +633,8 @@ class Result(Saveable):
                 M = Solver()
                 M.set_nodes(solver.mesh.nodes)
                 M.set_tetrahedra(solver.mesh.tetrahedra)
+                if solver.mesh.displacements_fixed is not None:
+                    M.set_boundary_condition(displacements=solver.mesh.displacements_fixed.copy())
                 M.set_target_displacements(solver.mesh.displacements_target, solver.mesh.regularisation_mask.copy())
                 M.mesh.displacements_target_mask = solver.mesh.displacements_target_mask.copy()
 
