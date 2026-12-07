@@ -82,7 +82,8 @@ class VTK_Toolbar(QtWidgets.QWidget):
                 self.traction_auto_scale = QtShortCuts.QInputBool(
                     None, "", True, icon=auto_scale_icons, tooltip="Automatically scale the traction colors.")
                 self.traction_scale_max = QtShortCuts.QInputString(
-                    None, "", 10, type=float, unit="Pa", tooltip="Set the maximum of the traction color scale.")
+                    None, "", 10, type=float, unit="Pa", none_value=None,
+                    tooltip="Set the maximum of the traction color scale. Leave empty to scale automatically.")
                 self.traction_auto_scale.valueChanged.connect(self.traction_auto_scale_changed)
                 self.traction_scale_max.valueChanged.connect(self.update_display)
                 self.traction_auto_scale.hide()

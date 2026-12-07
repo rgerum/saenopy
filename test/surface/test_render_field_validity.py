@@ -243,6 +243,7 @@ def test_traction_view_switches_fields_and_hides_on_legacy_frame(gui_window, tra
     assert "surface_nodes" in viewer.plotter.actors
     toolbar.use_surface.button.click()
     assert toolbar.use_surface.value() == 0
+    assert "surface_nodes" not in viewer.plotter.actors
     toolbar.use_surface.button.click()
     assert toolbar.use_surface.value() == 2
     assert "surface_nodes" in viewer.plotter.actors
@@ -316,6 +317,14 @@ def test_traction_color_scale_follows_manual_limit_in_pa(gui_window, traction_se
     assert viewer.plotter.scalar_bars[magnitude].GetLookupTable().GetRange() == pytest.approx((0., np.sqrt(13)))
     toolbar.traction_auto_scale.button.click()
     assert viewer.plotter.scalar_bars[magnitude].GetLookupTable().GetRange() == pytest.approx((0., 12.))
+
+    toolbar.traction_scale_max.line_edit.clear()
+    toolbar.traction_scale_max.line_edit.editingFinished.emit()
+    assert not toolbar.traction_auto_scale.value()
+    assert viewer.plotter.scalar_bars[magnitude].GetLookupTable().GetRange() == pytest.approx((0., np.sqrt(13)))
+    toolbar.traction_scale_max.line_edit.setText("8")
+    toolbar.traction_scale_max.line_edit.editingFinished.emit()
+    assert viewer.plotter.scalar_bars[magnitude].GetLookupTable().GetRange() == pytest.approx((0., 8.))
 
 
 @pytest.mark.parametrize("parallel", [False, True])

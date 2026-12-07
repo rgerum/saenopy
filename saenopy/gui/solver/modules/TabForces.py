@@ -164,6 +164,7 @@ class TabForces(TabModule):
                 if mode == 1:
                     mode = 2
                     toolbar.use_surface.setValue(mode)
+                    toolbar.use_surface.last_emited_value = toolbar.use_surface.value()
             toolbar.use_surface.button.setToolTip(tooltip)
             segmentation_view = ("off", "surface", "points")[mode]
             # Pending refits retain fields for warm starts, not for display as
