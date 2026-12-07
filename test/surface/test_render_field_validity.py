@@ -219,10 +219,14 @@ def test_traction_view_switches_fields_and_hides_on_legacy_frame(gui_window):
     assert np.isnan(traction.GetTuple1(1))
     assert actor.mapper.lookup_table.GetNanColor()[3] == pytest.approx(.18, abs=1 / 255)
     # The dropdown and the button share the same position in the cycle.
-    viewer.traction_component.setValue("normal", send_signal=True)
+    viewer.traction_component.combobox.setCurrentIndex(1)
     assert toolbar.use_tractions.value() == 2
     toolbar.use_tractions.button.click()
     assert viewer.traction_component.value() == "tangential"
+    viewer.traction_component.combobox.setCurrentIndex(1)
+    assert toolbar.use_tractions.value() == 2
+    assert list(viewer.plotter.scalar_bars.keys()) == ["Normal traction (Pa)"]
+    toolbar.use_tractions.button.click()
     viewer.t_slider.setValue(1)
     assert toolbar.use_tractions.isHidden()
     assert not toolbar.use_surface.isHidden()

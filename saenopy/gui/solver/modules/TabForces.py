@@ -74,6 +74,7 @@ class TabForces(TabModule):
         mode = self.vtk_toolbar.use_tractions.value()
         if mode:
             self.traction_component.setValue(self.traction_component.values[mode - 1])
+            self.traction_component.last_emited_value = self.traction_component.value()
         self.update_display()
 
     def _traction_component_changed(self, component):
