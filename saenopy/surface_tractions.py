@@ -5,6 +5,24 @@ from scipy.sparse import coo_matrix
 from scipy.sparse.csgraph import dijkstra
 
 
+def summarize_surface_tractions(data):
+    """Return area-weighted mean and P95 in Pa, and integral of magnitudes in N."""
+    if data is None:
+        return np.nan, np.nan, np.nan
+    magnitude = np.linalg.norm(data["traction_pa"], axis=1)
+    area = np.asarray(data["area_m2"])
+    assigned = np.isfinite(magnitude) & np.isfinite(area) & (area > 0)
+    if not assigned.any():
+        return np.nan, np.nan, np.nan
+    magnitude, area = magnitude[assigned], area[assigned]
+    integral = np.dot(magnitude, area)
+    order = np.argsort(magnitude)
+    cumulative = np.cumsum(area[order])
+    area_total = cumulative[-1]
+    percentile = magnitude[order[np.searchsorted(cumulative, .95 * area_total)]]
+    return integral / area_total, percentile, integral
+
+
 def _face_graph(faces, centers):
     # Connect triangles only across edges shared by exactly two faces. This
     # keeps open borders, vertex contacts and non-manifold junctions separate.
