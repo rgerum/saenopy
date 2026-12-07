@@ -14,6 +14,8 @@ from .live_fit import displayed_solver, live_fit_available, fit_status_label
 
 import matplotlib.ticker as ticker
 
+TRACTION_COMPONENTS = (None, "magnitude", "normal", "tangential")
+
 
 class OmitLast30PercentLocator(ticker.AutoLocator):
     def __call__(self):
@@ -51,35 +53,14 @@ class TabForces(TabModule):
                 self.vtk_toolbar = VTK_Toolbar(self.plotter, self.update_display, center=True,
                                                shared_properties=self.parent.shared_properties,
                                                traction_controls=True).addToLayout()
-                with QtShortCuts.QHBoxLayout() as options:
-                    self.traction_component = QtShortCuts.QInputChoice(
-                        None, "", "magnitude", values=["magnitude", "normal", "tangential"],
-                        value_names=["Magnitude", "Normal (signed)", "Tangential"],
-                        tooltip="Select the traction component shown in Pa.")
-                    self.traction_geometry = QtShortCuts.QInputChoice(
-                        None, "", "points", values=["points", "surface"], value_names=["Points", "Surface"],
-                        tooltip="Color the contributing FEM nodes or the segmentation triangles.")
-                    options.addStretch()
-
                 self.t_slider = QTimeSlider(connected=self.update_display).addToLayout()
                 self.tab.parent().t_slider = self.t_slider
                 self.parent.t_slider = self.t_slider
-                self.traction_component.hide()
-                self.traction_geometry.hide()
                 self.vtk_toolbar.use_tractions.button.clicked.connect(self._traction_mode_clicked)
-                self.traction_component.valueChanged.connect(self._traction_component_changed)
-                self.traction_geometry.valueChanged.connect(self.update_display)
 
     def _traction_mode_clicked(self):
-        mode = self.vtk_toolbar.use_tractions.value()
-        if mode:
-            self.traction_component.setValue(self.traction_component.values[mode - 1])
-            self.traction_component.last_emited_value = self.traction_component.value()
-        self.update_display()
-
-    def _traction_component_changed(self, component):
-        mode = self.traction_component.values.index(component) + 1
-        self.vtk_toolbar.use_tractions.setValue(mode)
+        if self.vtk_toolbar.use_tractions.value() and self.vtk_toolbar.use_surface.value() == 0:
+            self.vtk_toolbar.use_surface.setValue(1)
         self.update_display()
 
     def z_slider_value_changed(self):
@@ -139,34 +120,19 @@ class TabForces(TabModule):
         mesh = getattr(M, "mesh", None)
         traction_data = getattr(mesh, "surface_tractions", None)
         has_tractions = traction_data is not None and M.regularisation_results is not None
-        has_interface = traction_data is not None or getattr(mesh, "_segmentation_preview", None) is not None
-        surface_mask = getattr(mesh, "cell_boundary_mask", None)
-        has_segmentation = has_interface or (surface_mask is not None and bool(surface_mask.any()))
         toolbar = self.vtk_toolbar
-        toolbar.use_surface.setVisible(has_segmentation)
+        segmentation_view = toolbar.segmentation_view(mesh)
         toolbar.use_tractions.setVisible(has_tractions)
-        show_tractions = has_tractions and toolbar.use_tractions.value()
-        self.traction_component.setVisible(show_tractions)
-        self.traction_geometry.setVisible(show_tractions)
-        toolbar.set_traction_scale_visible(bool(show_tractions))
+        if has_tractions and segmentation_view == "off":
+            toolbar.use_tractions.setValue(0)
+        traction_component = TRACTION_COMPONENTS[toolbar.use_tractions.value()] if has_tractions else None
+        show_tractions = traction_component is not None
+        toolbar.set_traction_scale_visible(show_tractions)
         if M is not None:
             cam_pos = None
             if self.plotter.camera_position is not None and CamPos.cam_pos_initialized is True:
                 cam_pos = self.plotter.camera_position
             CamPos.cam_pos_initialized = True
-            mode = toolbar.use_surface.value() if has_segmentation else 0
-            if has_interface:
-                tooltip = ("Segmentation hidden. Click to show the segmented surface.",
-                           "Segmented surface shown. Click to show the FEM nodes.",
-                           "FEM nodes shown. Click to hide them.")[mode]
-            else:
-                tooltip = "Toggle the segmentation points. Use Preview segmentation to generate a surface."
-                if mode == 1:
-                    mode = 2
-                    toolbar.use_surface.setValue(mode)
-                    toolbar.use_surface.last_emited_value = toolbar.use_surface.value()
-            toolbar.use_surface.button.setToolTip(tooltip)
-            segmentation_view = ("off", "surface", "points")[mode]
             # Pending refits retain fields for warm starts, not for display as
             # current forces. Live snapshots can precede the first fit record.
             has_fit = (M.regularisation_results is not None
@@ -226,8 +192,8 @@ class TabForces(TabModule):
                                 show_grid=self.vtk_toolbar.show_grid.value(),
                                 stack_shape=stack_shape, stack_min_max=mesh_bounds, segmentation_view=segmentation_view,
                                 scalebar_max=traction_max,
-                                traction_component=self.traction_component.value() if show_tractions else None,
-                                traction_on_nodes=self.traction_geometry.value() == "points")
+                                traction_component=traction_component,
+                                traction_on_nodes=segmentation_view == "points")
             if cam_pos is not None:
                 self.plotter.camera_position = cam_pos
         else:

@@ -32,7 +32,7 @@ vtk_toolbars = []
 class VTK_Toolbar(QtWidgets.QWidget):
     theme_values = theme_values
 
-    def __init__(self, plotter: BasePlotter, update_display, scalbar_type="deformation", center=False, z_slider=None, channels=None, shared_properties=None, traction_controls=False):
+    def __init__(self, plotter: BasePlotter, update_display, scalbar_type="deformation", center=False, z_slider=None, channels=None, shared_properties=None, traction_controls=False, segmentation_controls=False):
         super().__init__()
         if shared_properties is None:
             shared_properties = NullSharedProperties()
@@ -125,8 +125,12 @@ class VTK_Toolbar(QtWidgets.QWidget):
                 resource_icon("nan1.ico"),
             ], group=False, tooltip="Display nodes which do not have values associated as gray dots.")
 
-            if traction_controls:
+            if segmentation_controls or traction_controls:
                 self.use_surface = QtShortCuts.QInputBool(None, "", 0, icon=["Seg."] * 3)
+                button = self.use_surface.button
+                button.clicked.connect(self.update_display)
+                button.setFixedWidth(button.fontMetrics().horizontalAdvance(button.text()) + 16)
+                self.use_surface.hide()
             else:
                 self.use_surface = QtShortCuts.QInputBool(
                     None, "seg.", value=False, group=False,
@@ -134,20 +138,19 @@ class VTK_Toolbar(QtWidgets.QWidget):
                             "regularization allows traction) as cyan spheres. Preview also shows "
                             "the measured voxel surface transparently; gaps between the spheres "
                             "alone do not mean the segmentation is open. No artificial caps are added.")
-            self.use_surface.valueChanged.connect(self.update_display)
+                self.use_surface.valueChanged.connect(self.update_display)
 
             if self.is_force_plot:
                 self.use_log = QtShortCuts.QInputBool(None, "log", value=True, tooltip="Display arrow length and color in logarithmic scale.")
                 self.use_log.valueChanged.connect(self.update_display)
 
             if traction_controls:
-                self.use_tractions = QtShortCuts.QInputBool(None, "", 0, icon=["Tractions"] * 4)
+                self.use_tractions = QtShortCuts.QInputBool(None, "", 0, icon=["Forces"] + ["Tractions"] * 3)
                 self.use_tractions.button.setToolTip(
-                    "Cycle through traction magnitude, signed normal, tangential magnitude, and off.")
-                for control in (self.use_surface, self.use_tractions):
-                    button = control.button
-                    button.setFixedWidth(button.fontMetrics().horizontalAdvance(button.text()) + 16)
-                    control.hide()
+                    "Cycle through traction magnitude, signed normal, tangential magnitude, and force arrows.")
+                button = self.use_tractions.button
+                button.setFixedWidth(button.fontMetrics().horizontalAdvance("Tractions") + 16)
+                self.use_tractions.hide()
 
             self.use_nans.valueChanged.connect(self.update_display)
             self.show_grid = QtShortCuts.QInputBool(None, "", True,
@@ -303,6 +306,27 @@ class VTK_Toolbar(QtWidgets.QWidget):
         if self.is_force_plot and self.use_log.value():
             return np.log10(self.scale_max.value())
         return self.scale_max.value()
+
+    def segmentation_view(self, mesh):
+        preview = getattr(mesh, "_segmentation_preview", None)
+        mask = preview[2] if preview is not None else getattr(mesh, "cell_boundary_mask", None)
+        modes = [0]
+        if preview is not None or getattr(mesh, "surface_tractions", None) is not None:
+            modes.append(1)
+        if mask is not None and np.any(mask):
+            modes.append(2)
+        self.use_surface.setVisible(len(modes) > 1)
+        if len(modes) == 1:
+            return "off"
+
+        mode = self.use_surface.value()
+        if mode not in modes:
+            mode = next((option for option in modes if option > mode), 0)
+            self.use_surface.setValue(mode)
+        next_mode = modes[(modes.index(mode) + 1) % len(modes)]
+        self.use_surface.button.setToolTip(("Hide segmentation.", "Show the segmented surface.",
+                                            "Show the FEM surface nodes.")[next_mode])
+        return ("off", "surface", "points")[mode]
 
     def set_traction_scale_visible(self, visible):
         if visible and self.traction_auto_scale.isHidden():

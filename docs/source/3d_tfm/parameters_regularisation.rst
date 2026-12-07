@@ -48,10 +48,15 @@ Surface tractions
 ~~~~~~~~~~~~~~~~~
 
 Completed Surface fits also save traction in Pa on the segmented interface.
-In **Forces**, click **Tractions** to view the magnitude, signed normal component
-or tangential magnitude. **Points** colors the contributing FEM nodes by their
-assigned values. **Surface** colors the triangles, with unassigned areas shown
-as translucent gray. The outward normal points from the cell into the gel.
+In the **Forces** tab, click the **Forces** button to cycle through traction
+magnitude, signed normal traction, tangential magnitude and force arrows.
+The colorbar identifies the active traction component. In the **Forces** tab
+and the deformation views, **Seg.**
+cycles through the segmented surface, FEM surface nodes and hidden.
+Older results with a saved node mask can show the nodes. When **Tractions**
+is active, **Seg.** switches between colored triangles, colored FEM nodes and
+the force arrows. Unassigned triangles appear translucent gray.
+The outward normal points from the cell into the gel.
 The area integral recovers the assigned cell-on-gel force in N.
 
 The arrays are stored under ``result.solvers[frame].mesh.surface_tractions``,

@@ -53,7 +53,20 @@ def getVectorFieldImage(self, use_fixed_contrast_if_available=False, use_2D=Fals
         display_image = None
     return display_image
 
-def _draw_surface_nodes(plotter, obj, show_surface, *, show_preview_mesh=True):
+def _surface_node_spheres(points):
+    """Draw FEM locations as spheres sized in the same units as the mesh."""
+    from scipy.spatial import cKDTree
+
+    spacing = 10.
+    if len(points.points) > 1:
+        distances, _ = cKDTree(points.points).query(points.points, k=2)
+        spacing = float(np.median(distances[:, 1]))
+    radius = max(spacing * .3, 1.)
+    sphere = pv.Sphere(radius=radius, theta_resolution=16, phi_resolution=12)
+    return points.glyph(geom=sphere, scale=False, orient=False)
+
+
+def _draw_surface_nodes(plotter, obj, show_surface, *, show_preview_mesh=True, offset_um=None):
     """Draw the surface-regularization nodes (``obj.cell_boundary_mask``) as solid
     cyan SPHERES, or remove them. Called from INSIDE showVectorField so it shares the
     same (deferred) render as the NaN dots -- that is why an earlier post-hoc overlay
@@ -80,22 +93,14 @@ def _draw_surface_nodes(plotter, obj, show_surface, *, show_preview_mesh=True):
     if not mask.any():
         return
     pts = np.asarray(obj.nodes)[mask] * 1e6      # µm, matching showVectorField
-    # sphere radius ~ a third of the node spacing so the spheres are clearly visible
-    # in the field but do not overlap into a blob
-    try:
-        from scipy.spatial import cKDTree
-        nn = cKDTree(pts).query(pts, k=min(2, len(pts)))[0]
-        spacing = np.median(nn[:, 1]) if nn.ndim == 2 and nn.shape[1] > 1 else 10.0
-    except Exception:
-        spacing = 10.0
-    radius = max(float(spacing) * 0.3, 1.0)
-    spheres = pv.PolyData(pts).glyph(geom=pv.Sphere(radius=radius), scale=False, orient=False)
-    plotter.add_mesh(spheres, color="cyan", show_scalar_bar=False,
+    if offset_um is not None:
+        pts += offset_um
+    plotter.add_mesh(_surface_node_spheres(pv.PolyData(pts)), color="cyan", show_scalar_bar=False,
                      name="surface_nodes", render=False)
 
 
-def _draw_segmentation_surface(plotter, obj, *, use_preview):
-    preview = getattr(obj, "_segmentation_preview", None) if use_preview else None
+def _draw_segmentation_surface(plotter, obj, *, offset_um=None):
+    preview = getattr(obj, "_segmentation_preview", None)
     data = getattr(obj, "surface_tractions", None)
     if preview is not None:
         vertices_um, faces, _ = preview
@@ -103,6 +108,8 @@ def _draw_segmentation_surface(plotter, obj, *, use_preview):
         vertices_um, faces = data["vertices_m"] * 1e6, data["faces"]
     else:
         return
+    if offset_um is not None:
+        vertices_um = vertices_um + offset_um
     surface = pv.PolyData.from_regular_faces(vertices_um, faces)
     plotter.add_mesh(surface, color="lightgray", opacity=.18, lighting=False, show_scalar_bar=False,
                      name="segmentation_surface", render=False)
@@ -146,14 +153,14 @@ def _draw_surface_tractions(plotter, data, component, *, nodes_m=None, scalebar_
         # sharing a patch repeat its traction without adding force again.
         points = pv.PolyData(nodes_m[data["source_nodes"]] * 1e6)
         points.point_data["traction"] = values[data["source_faces"]]
-        plotter.add_mesh(points, point_size=8, render_points_as_spheres=True, **mesh_options)
+        plotter.add_mesh(_surface_node_spheres(points), **mesh_options)
     else:
         surface = pv.PolyData.from_regular_faces(data["vertices_m"] * 1e6, data["faces"])
         surface.cell_data["traction"] = values
         plotter.add_mesh(surface, **mesh_options)
 
 
-def showVectorField2(self, M, points_name):
+def showVectorField2(self, M, points_name, *, segmentation_mesh=None, segmentation_offset_um=None):
     display_image = getVectorFieldImage(self)
 
     try:
@@ -165,6 +172,7 @@ def showVectorField2(self, M, points_name):
         stack_shape = np.array(self.result.stacks[0].shape[:3]) * np.array(self.result.stacks[0].voxel_size)
     else:
         stack_shape = None
+    segmentation_mesh = M if segmentation_mesh is None else segmentation_mesh
     showVectorField(self.plotter, M, field, points_name,
                     scalebar_max=self.vtk_toolbar.getScaleMax(), show_nan=self.vtk_toolbar.use_nans.value(),
                     display_image=display_image, show_grid=self.vtk_toolbar.show_grid.value(),
@@ -172,15 +180,15 @@ def showVectorField2(self, M, points_name):
                     colormap=self.vtk_toolbar.colormap_chooser.value(),
                     colormap2=self.vtk_toolbar.colormap_chooser2.value(),
                     stack_shape=stack_shape,
-                    show_surface=getattr(self.vtk_toolbar, "use_surface", None) is not None
-                                 and self.vtk_toolbar.use_surface.value())
+                    segmentation_view=self.vtk_toolbar.segmentation_view(segmentation_mesh),
+                    segmentation_mesh=segmentation_mesh, segmentation_offset_um=segmentation_offset_um)
 
 
 def showVectorField(plotter: QtInteractor, obj: Solver, field: np.ndarray, name: str, center=None, center_color="m", show_nan=True, stack_shape=None,
                     show_all_points=False, factor=.1, scalebar_max=None, display_image=None, show_grid=True,
                     colormap="turbo", colormap2=None, stack_min_max=None, arrow_opacity=1, skip=1, log_scale=False,
                     show_surface=False, *, traction_component=None, traction_on_nodes=False,
-                    segmentation_view=None):
+                    segmentation_view=None, segmentation_mesh=None, segmentation_offset_um=None):
     # ensure that the image is either with color channels or no channels
     if (display_image is not None) and (display_image[0].shape[2] == 1):
         display_image[0] = display_image[0][:, :, 0]
@@ -320,11 +328,12 @@ def showVectorField(plotter: QtInteractor, obj: Solver, field: np.ndarray, name:
             plotter.remove_actor("image_mesh")
 
         # surface-regularization nodes (drawn here so they share the deferred render)
+        overlay_mesh = obj if segmentation_mesh is None else segmentation_mesh
         show_nodes = show_surface if segmentation_view is None else segmentation_view == "points"
-        _draw_surface_nodes(plotter, obj, show_nodes and traction_component is None,
-                            show_preview_mesh=segmentation_view is None)
-        if segmentation_view == "surface" and (traction_component is None or traction_on_nodes):
-            _draw_segmentation_surface(plotter, obj, use_preview=traction_component is None)
+        _draw_surface_nodes(plotter, overlay_mesh, show_nodes and traction_component is None,
+                            show_preview_mesh=segmentation_view is None, offset_um=segmentation_offset_um)
+        if segmentation_view == "surface" and traction_component is None:
+            _draw_segmentation_surface(plotter, overlay_mesh, offset_um=segmentation_offset_um)
         if traction_component is not None or "surface_tractions" in plotter.actors:
             _draw_surface_tractions(plotter, getattr(obj, "surface_tractions", None), traction_component,
                                     nodes_m=obj.nodes if traction_component and traction_on_nodes else None,

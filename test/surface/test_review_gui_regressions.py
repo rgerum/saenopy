@@ -640,7 +640,7 @@ def test_preview_mask_is_transient_used_for_display_and_not_saved(gui_window, mo
     with patch.object(renderer.pv, "PolyData", DisplayMesh):
         renderer._draw_surface_nodes(plotter, solver.mesh, True)
     np.testing.assert_array_equal(actors["surface_nodes"].points, solver.mesh.nodes[preview_mask] * 1e6)
-    renderer._draw_segmentation_surface(plotter, solver.mesh, use_preview=True)
+    renderer._draw_segmentation_surface(plotter, solver.mesh)
     np.testing.assert_allclose(actors["segmentation_surface"].points, solver.mesh._segmentation_preview[0])
     result.save(tmp_path / "preview.saenopy")
     loaded = Result.load(tmp_path / "preview.saenopy")
