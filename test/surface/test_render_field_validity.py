@@ -130,7 +130,8 @@ def test_forces_require_completed_or_current_live_evidence(gui_window, monkeypat
     assert (fields[-1] is not None) == (state != 'failed')
 
 
-def test_traction_view_switches_fields_and_hides_on_legacy_frame(gui_window):
+@pytest.fixture
+def traction_series():
     result = series_result(3)
     stack = SimpleNamespace(shape=(16, 16, 16), voxel_size=(1., 1., 1.), channels=["matrix"])
     result.stacks = [stack, stack, stack]
@@ -146,6 +147,11 @@ def test_traction_view_switches_fields_and_hides_on_legacy_frame(gui_window):
         normal_traction_pa=np.array([-3., np.nan]), tangential_magnitude_pa=np.array([2., np.nan]),
         source_nodes=np.array([1, 2]), source_faces=np.array([0, 0]),
     )
+    return result
+
+
+def test_traction_view_switches_fields_and_hides_on_legacy_frame(gui_window, traction_series):
+    result = traction_series
     viewer = gui_window.tab5
     toolbar = viewer.vtk_toolbar
     toolbar.show_image.setValue(0)
@@ -265,6 +271,33 @@ def test_traction_view_switches_fields_and_hides_on_legacy_frame(gui_window):
     toolbar.use_tractions.button.click()
     assert viewer.traction_component.value() == "magnitude"
     assert "surface_tractions" in viewer.plotter.actors and "arrows" not in viewer.plotter.actors
+
+
+@pytest.mark.parametrize("geometry", ["points", "surface"])
+def test_traction_color_scale_follows_manual_limit_in_pa(gui_window, traction_series, geometry):
+    viewer = gui_window.tab5
+    toolbar = viewer.vtk_toolbar
+    toolbar.show_image.setValue(0)
+    toolbar.use_log.setValue(True)
+    viewer.setResult(traction_series)
+    viewer.current_tab_selected = True
+    viewer.traction_geometry.setValue(geometry)
+    toolbar.use_tractions.button.click()
+    toolbar.auto_scale.button.click()
+    toolbar.scale_max.line_edit.setText("10")
+    toolbar.scale_max.line_edit.editingFinished.emit()
+
+    for label, lower, automatic in (
+            ("Traction magnitude (Pa)", 0., (0., np.sqrt(13))),
+            ("Normal traction (Pa)", -10., (-3., 3.)),
+            ("Tangential traction (Pa)", 0., (0., 2.))):
+        scale = viewer.plotter.scalar_bars[label]
+        assert scale.GetLookupTable().GetRange() == pytest.approx((lower, 10.))
+        toolbar.auto_scale.button.click()
+        scale = viewer.plotter.scalar_bars[label]
+        assert scale.GetLookupTable().GetRange() == pytest.approx(automatic)
+        toolbar.auto_scale.button.click()
+        toolbar.use_tractions.button.click()
 
 
 @pytest.mark.parametrize("parallel", [False, True])

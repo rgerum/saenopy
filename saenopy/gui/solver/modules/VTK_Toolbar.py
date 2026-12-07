@@ -276,8 +276,8 @@ class VTK_Toolbar(QtWidgets.QWidget):
 
     def scale_max_changed(self):
         self.scale_max.setDisabled(self.auto_scale.value())
-        scalebar_max = self.getScaleMax()
         if getattr(self.plotter, "auto_value", None) is not None:
+            scalebar_max = self.getScaleMax()
             if scalebar_max is None:
                 self.plotter.update_scalar_bar_range([0, self.plotter.auto_value])
             else:

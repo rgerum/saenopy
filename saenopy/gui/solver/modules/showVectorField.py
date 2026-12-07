@@ -108,15 +108,15 @@ def _draw_segmentation_surface(plotter, obj, *, use_preview):
                      name="segmentation_surface", render=False)
 
 
-def _draw_surface_tractions(plotter, data, component, *, nodes_m=None):
+def _draw_surface_tractions(plotter, data, component, *, nodes_m=None, scalebar_max=None):
     plotter.renderer.remove_actor("surface_tractions", render=False)
     if data is None or component is None:
         return
+    # The traction map owns its linear range independently of the force glyphs.
+    plotter.auto_value = None
     if component == "normal":
         values = data["normal_traction_pa"]
         title, colormap = "Normal traction (Pa)", NORMAL_TRACTION_CMAP
-        maximum = float(np.nanmax(np.abs(values))) or 1.0
-        limits = (-maximum, maximum)
     else:
         if component == "tangential":
             values = data["tangential_magnitude_pa"]
@@ -125,7 +125,10 @@ def _draw_surface_tractions(plotter, data, component, *, nodes_m=None):
             values = np.linalg.norm(data["traction_pa"], axis=1)
             title = "Traction magnitude (Pa)"
         colormap = "viridis"
-        limits = (0, float(np.nanmax(values)) or 1.0)
+    maximum = scalebar_max
+    if maximum is None or not np.isfinite(maximum) or maximum <= 0:
+        maximum = float(np.max(np.abs(values), where=np.isfinite(values), initial=0.)) or 1.0
+    limits = (-maximum if component == "normal" else 0., maximum)
     # Apply opacity through the same linear Pa lookup table for points and
     # faces. Use distance from zero so the signed component fades symmetrically.
     colors = pv.LookupTable(cmap=colormap, scalar_range=limits, nan_color="lightgray")
@@ -324,7 +327,8 @@ def showVectorField(plotter: QtInteractor, obj: Solver, field: np.ndarray, name:
             _draw_segmentation_surface(plotter, obj, use_preview=traction_component is None)
         if traction_component is not None or "surface_tractions" in plotter.actors:
             _draw_surface_tractions(plotter, getattr(obj, "surface_tractions", None), traction_component,
-                                    nodes_m=obj.nodes if traction_component and traction_on_nodes else None)
+                                    nodes_m=obj.nodes if traction_component and traction_on_nodes else None,
+                                    scalebar_max=scalebar_max)
 
         plotter.remove_bounds_axes()
 

@@ -216,11 +216,13 @@ class TabForces(TabModule):
                 mesh_bounds = None
                 if show_tractions or segmentation_view == "surface":
                     mesh_bounds = (mesh.nodes.min(axis=0) * 1e6, mesh.nodes.max(axis=0) * 1e6)
+                traction_max = toolbar.scale_max.value() if show_tractions and not toolbar.auto_scale.value() else None
                 showVectorField(self.plotter, M.mesh, None, "forces",
                                 display_image=display_image,
                                 colormap2=self.vtk_toolbar.colormap_chooser2.value(),
                                 show_grid=self.vtk_toolbar.show_grid.value(),
                                 stack_shape=stack_shape, stack_min_max=mesh_bounds, segmentation_view=segmentation_view,
+                                scalebar_max=traction_max,
                                 traction_component=self.traction_component.value() if show_tractions else None,
                                 traction_on_nodes=self.traction_geometry.value() == "points")
             if cam_pos is not None:
