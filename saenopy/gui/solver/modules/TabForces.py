@@ -182,7 +182,7 @@ class TabForces(TabModule):
                                 segmentation_view=segmentation_view)
             else:
                 mesh_bounds = None
-                if show_tractions or segmentation_view == "surface":
+                if show_tractions or segmentation_view != "off":
                     mesh_bounds = (mesh.nodes.min(axis=0) * 1e6, mesh.nodes.max(axis=0) * 1e6)
                 traction_max = (toolbar.traction_scale_max.value()
                                 if show_tractions and not toolbar.traction_auto_scale.value() else None)

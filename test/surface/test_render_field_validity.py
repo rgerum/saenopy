@@ -330,6 +330,29 @@ def test_deformations_cycle_segmentation_from_the_solver(gui_window, traction_se
     assert seg.isHidden()
 
 
+def test_segmentation_preview_keeps_box_with_surface_and_nodes(gui_window, traction_series):
+    solver = traction_series.solvers[0]
+    mesh = solver.mesh
+    data = mesh.surface_tractions
+    mesh._segmentation_preview = (data["vertices_m"] * 1e6, data["faces"], mesh.cell_boundary_mask)
+    mesh.surface_tractions = None
+    solver.regularisation_results = None
+    viewer = gui_window.tab5
+    toolbar = viewer.vtk_toolbar
+    toolbar.show_image.setValue(0)
+    toolbar.show_grid.setValue(2)
+    viewer.setResult(traction_series)
+    viewer.current_tab_selected = True
+    viewer.update_display()
+
+    toolbar.use_surface.button.click()
+    bounds = viewer.plotter.actors["border"].GetBounds()
+    assert "segmentation_surface" in viewer.plotter.actors
+    toolbar.use_surface.button.click()
+    assert "surface_nodes" in viewer.plotter.actors
+    np.testing.assert_allclose(viewer.plotter.actors["border"].GetBounds(), bounds)
+
+
 @pytest.mark.parametrize("geometry", ["points", "surface"])
 def test_traction_color_scale_follows_manual_limit_in_pa(gui_window, traction_series, geometry):
     viewer = gui_window.tab5
