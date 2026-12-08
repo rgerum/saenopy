@@ -35,7 +35,8 @@ class TabFittedDeformations(TabModule):
                         lambda value: parent.shared_properties.change_property("z_slider", value, self))
                     parent.shared_properties.add_property("z_slider", self)
 
-                self.vtk_toolbar = VTK_Toolbar(self.plotter, self.update_display, shared_properties=self.parent.shared_properties).addToLayout()
+                self.vtk_toolbar = VTK_Toolbar(self.plotter, self.update_display, segmentation_controls=True,
+                                               shared_properties=self.parent.shared_properties).addToLayout()
 
                 self.t_slider = QTimeSlider(connected=self.update_display).addToLayout()
                 self.tab.parent().t_slider = self.t_slider
@@ -98,6 +99,7 @@ class TabFittedDeformations(TabModule):
             if cam_pos is not None:
                 self.plotter.camera_position = cam_pos
         else:
+            self.vtk_toolbar.segmentation_view(None)
             self.plotter.interactor.setToolTip("")
             self.plotter.clear()
             self.plotter.render()

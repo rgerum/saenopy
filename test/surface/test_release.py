@@ -102,7 +102,7 @@ def test_reset_restores_methods():
     assert solver._compute_regularization_a_and_b.__func__ is Solver._compute_regularization_a_and_b
 
 
-def test_surface_floor_and_switches(monkeypatch):
+def test_switching_regularization_modes_keeps_the_solver_stop_rule(monkeypatch):
     result = example_result()
     solver = result.solvers[0]
     calls = []
@@ -114,14 +114,15 @@ def test_surface_floor_and_switches(monkeypatch):
     geometry = dict(mask=np.array([True, True, False, False]),
                     inside=np.array([False, True, False, False]), area_m2=2e-10, threshold=5.)
     fit_result(result, parameters=dict(surface=True, max_iterations=100), prepared_surface=geometry)
-    assert calls[-1]["i_min"] == 60
+    assert "i_min" not in calls[-1]
     assert not solver.mesh.displacements_target_mask[1]
     fit_result(result, parameters=dict(surface=True, max_iterations=2), prepared_surface=geometry)
-    assert calls[-1]["i_min"] == 2
+    assert calls[-1]["max_iterations"] == 2
     fit_result(result, parameters=dict(surface=False, physical_normalization=False))
     assert solver.mesh.cell_boundary_mask is None
     assert solver.mesh.displacements_target_mask.all()
     assert not hasattr(solver, "physical_data_weights")
+    assert "i_min" not in calls[-1]
     assert calls[-1]["alpha"] == 1e8
 
 

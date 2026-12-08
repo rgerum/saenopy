@@ -31,7 +31,7 @@ class TabTargetDeformations(TabModule):
                     self.z_slider.t_slider.valueChanged.connect(
                         lambda value: parent.shared_properties.change_property("z_slider", value, self))
                     parent.shared_properties.add_property("z_slider", self)
-                self.vtk_toolbar = VTK_Toolbar(self.plotter, self.update_display,
+                self.vtk_toolbar = VTK_Toolbar(self.plotter, self.update_display, segmentation_controls=True,
                                                            shared_properties=self.parent.shared_properties).addToLayout()
 
                 self.t_slider = QTimeSlider(connected=self.update_display).addToLayout()
@@ -67,17 +67,22 @@ class TabTargetDeformations(TabModule):
             self.current_result_plotted = False
             return
 
-        if self.checkTabEnabled(self.result):
+        solvers = getattr(self.result, "solvers", None) or []
+        frame = self.t_slider.value()
+        solver = solvers[frame] if 0 <= frame < len(solvers) else None
+        if solver is not None:
             cam_pos = None
             if self.plotter.camera_position is not None and CamPos.cam_pos_initialized is True:
                 cam_pos = self.plotter.camera_position
             CamPos.cam_pos_initialized = True
-            M = self.result.solvers[self.t_slider.value()]
-            mesh = M.mesh
+            mesh = solver.mesh
             self.plotter.interactor.setToolTip(
                 str(self.result.mesh_parameters) + f"\nNodes {mesh.nodes.shape[0]}\nTets {mesh.tetrahedra.shape[0]}")
             showVectorField2(self, mesh, "displacements_target")
             if cam_pos is not None:
                 self.plotter.camera_position = cam_pos
         else:
+            self.vtk_toolbar.segmentation_view(None)
             self.plotter.interactor.setToolTip("")
+            self.plotter.clear()
+            self.plotter.render()

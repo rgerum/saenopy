@@ -32,7 +32,7 @@ vtk_toolbars = []
 class VTK_Toolbar(QtWidgets.QWidget):
     theme_values = theme_values
 
-    def __init__(self, plotter: BasePlotter, update_display, scalbar_type="deformation", center=False, z_slider=None, channels=None, shared_properties=None):
+    def __init__(self, plotter: BasePlotter, update_display, scalbar_type="deformation", center=False, z_slider=None, channels=None, shared_properties=None, traction_controls=False, segmentation_controls=False):
         super().__init__()
         if shared_properties is None:
             shared_properties = NullSharedProperties()
@@ -42,6 +42,7 @@ class VTK_Toolbar(QtWidgets.QWidget):
         vtk_toolbars.append(self)
 
         self.is_force_plot = center
+        has_segmentation_controls = segmentation_controls or traction_controls
 
         with QtShortCuts.QHBoxLayout(self) as layout0:
             layout0.setContentsMargins(0, 0, 0, 0)
@@ -52,14 +53,20 @@ class VTK_Toolbar(QtWidgets.QWidget):
             self.plotter.theme = self.theme_values[2]
             self.plotter.set_background("black")
 
-            self.auto_scale = QtShortCuts.QInputBool(None, "", icon=[
+            auto_scale_icons = [
                 resource_icon("autoscale0.ico"),
                 resource_icon("autoscale1.ico"),
-            ], group=False, tooltip="Automatically choose the maximum for the color scale.")
+            ]
+            self.auto_scale = QtShortCuts.QInputBool(None, "", icon=auto_scale_icons,
+                                                     tooltip="Automatically choose the maximum for the color scale.")
             #self.auto_scale = QtShortCuts.QInputBool(None, "auto color", True, tooltip="Automatically choose the maximum for the color scale.")
             self.auto_scale.setValue(True)
-            self.auto_scale.valueChanged.connect(self.scale_max_changed)
-            self.scale_max = QtShortCuts.QInputString(None, "", 1000 if self.is_force_plot else 10, type=float, tooltip="Set the maximum of the color scale.")
+            self.scale_max = QtShortCuts.QInputString(
+                None, "", "" if traction_controls else (1000 if self.is_force_plot else 10), type=float,
+                none_value=None if self.is_force_plot else "None",
+                tooltip="Set the maximum of the color scale.")
+            self.auto_scale.valueChanged.connect(
+                self.force_auto_scale_changed if traction_controls else self.scale_max_changed)
             self.scale_max.valueChanged.connect(self.scale_max_changed)
             self.scale_max.setDisabled(self.auto_scale.value())
             if self.is_force_plot is True:
@@ -76,8 +83,21 @@ class VTK_Toolbar(QtWidgets.QWidget):
                     lambda value: shared_properties.change_property("scale_max", value, self))
                 shared_properties.add_property("scale_max", self)
 
+            if traction_controls:
+                self.traction_auto_scale = QtShortCuts.QInputBool(
+                    None, "", True, icon=auto_scale_icons,
+                    tooltip="Use the 99th percentile of absolute values for the active traction component.")
+                self.traction_scale_max = QtShortCuts.QInputString(
+                    None, "", 10, type=float, unit="Pa", none_value=None,
+                    tooltip="Set the maximum of the traction color scale. Leave empty to scale automatically.")
+                self.traction_auto_scale.valueChanged.connect(self.traction_auto_scale_changed)
+                self.traction_scale_max.valueChanged.connect(self.update_display)
+                self.traction_auto_scale.hide()
+                self.traction_scale_max.hide()
+
             self.window_scale = QtWidgets.QWidget()
-            self.window_scale.setWindowTitle("Saenopy - Arrow Scale")
+            self.window_scale.setWindowTitle(
+                "Saenopy - Display Settings" if has_segmentation_controls else "Saenopy - Arrow Scale")
             with QtShortCuts.QVBoxLayout(self.window_scale):
                 self.arrow_scale = QtShortCuts.QInputNumber(None, "arrow scale", 1, 0.01, 40, use_slider=True, log_slider=True)  ## Extend Slider Max here
                 if self.arrow_scale.value() is None:
@@ -104,27 +124,55 @@ class VTK_Toolbar(QtWidgets.QWidget):
                 self.colormap_chooser2.valueChanged.connect(
                     lambda value: shared_properties.change_property("colormap_chooser2" + addition, value, self))
                 shared_properties.add_property("colormap_chooser2"+addition, self)
+                if has_segmentation_controls:
+                    self.surface_opacity = QtShortCuts.QInputNumber(
+                        None, "Surface opacity", 14 if self.is_force_plot else 24,
+                        0, 100, use_slider=True, float=False, unit="%",
+                        tooltip="Set the opacity of the uncolored segmentation surface.")
+                    self.surface_color = QtShortCuts.QInputColor(
+                        None, "Surface color", "#d3d3d3",
+                        tooltip="Choose the color of the uncolored segmentation surface.")
+                    for control in (self.surface_opacity, self.surface_color):
+                        control.valueChanged.connect(self.update_display)
+                        control.hide()
             self.button_arrow_scale = QtShortCuts.QPushButton(None, "", lambda x: self.window_scale.show())
             self.button_arrow_scale.setIcon(resource_icon("arrowscale.ico"))
+            if has_segmentation_controls:
+                self.button_arrow_scale.setToolTip("Adjust arrows and segmentation display.")
 
             self.use_nans = QtShortCuts.QInputBool(None, "", icon=[
                 resource_icon("nan0.ico"),
                 resource_icon("nan1.ico"),
             ], group=False, tooltip="Display nodes which do not have values associated as gray dots.")
 
-            # toggle for the surface-regularization nodes (cyan), a button just like
-            # the NaN one right next to it
-            self.use_surface = QtShortCuts.QInputBool(
-                None, "seg.", value=False, group=False,
-                tooltip="Display the segmented cell-surface nodes (on which the surface "
-                          "regularization allows traction) as cyan spheres. Preview also shows "
-                          "the measured voxel surface transparently; gaps between the spheres "
-                          "alone do not mean the segmentation is open. No artificial caps are added.")
-            self.use_surface.valueChanged.connect(self.update_display)
+            if has_segmentation_controls:
+                self.use_surface = QtShortCuts.QInputBool(None, "", 0, icon=["Seg."] * 3)
+                button = self.use_surface.button
+                button.clicked.connect(self.update_display)
+                button.setFixedWidth(button.fontMetrics().horizontalAdvance(button.text()) + 16)
+                self.use_surface.hide()
+            else:
+                self.use_surface = QtShortCuts.QInputBool(
+                    None, "seg.", value=False, group=False,
+                    tooltip="Display the segmented cell-surface nodes (on which the surface "
+                            "regularization allows traction) as cyan spheres. Preview also shows "
+                            "the measured voxel surface transparently; gaps between the spheres "
+                            "alone do not mean the segmentation is open. No artificial caps are added.")
+                self.use_surface.valueChanged.connect(self.update_display)
 
             if self.is_force_plot:
-                self.use_log = QtShortCuts.QInputBool(None, "log", value=True, tooltip="Display arrow length and color in logarithmic scale.")
+                tooltip = ("Use logarithmic scaling for force arrows or traction colors." if traction_controls
+                           else "Display arrow length and color in logarithmic scale.")
+                self.use_log = QtShortCuts.QInputBool(None, "log", value=True, tooltip=tooltip)
                 self.use_log.valueChanged.connect(self.update_display)
+
+            if traction_controls:
+                self.use_tractions = QtShortCuts.QInputBool(None, "", 0, icon=["Forces"] + ["Tractions"] * 3)
+                self.use_tractions.button.setToolTip(
+                    "Cycle through traction magnitude, signed normal, tangential magnitude, and force arrows.")
+                button = self.use_tractions.button
+                button.setFixedWidth(button.fontMetrics().horizontalAdvance("Tractions") + 16)
+                self.use_tractions.hide()
 
             self.use_nans.valueChanged.connect(self.update_display)
             self.show_grid = QtShortCuts.QInputBool(None, "", True,
@@ -264,10 +312,20 @@ class VTK_Toolbar(QtWidgets.QWidget):
                 self.arrow_scale.setValue(value)
                 self.update_display()
 
+    def force_auto_scale_changed(self, automatic):
+        maximum = getattr(self.plotter, "auto_value", None)
+        if (not automatic and self.getScaleMax() is None
+                and maximum is not None and np.isfinite(maximum) and maximum > 0):
+            if self.use_log.value():
+                maximum = 10.**maximum
+            self.scale_max.setValue(float(f"{maximum:.4g}"), send_signal=True)
+            return
+        self.scale_max_changed()
+
     def scale_max_changed(self):
         self.scale_max.setDisabled(self.auto_scale.value())
-        scalebar_max = self.getScaleMax()
         if getattr(self.plotter, "auto_value", None) is not None:
+            scalebar_max = self.getScaleMax()
             if scalebar_max is None:
                 self.plotter.update_scalar_bar_range([0, self.plotter.auto_value])
             else:
@@ -277,9 +335,68 @@ class VTK_Toolbar(QtWidgets.QWidget):
     def getScaleMax(self):
         if self.auto_scale.value():
             return None
-        if self.is_force_plot and self.use_log.value():
-            return np.log10(self.scale_max.value())
-        return self.scale_max.value()
+        try:
+            maximum = self.scale_max.value()
+        except ValueError:
+            return None
+        if self.is_force_plot:
+            if maximum is None or not np.isfinite(maximum) or maximum <= 0:
+                return None
+            if self.use_log.value():
+                return np.log10(maximum) if maximum > 1 else None
+        return maximum
+
+    def segmentation_view(self, mesh):
+        preview = getattr(mesh, "_segmentation_preview", None)
+        mask = preview[2] if preview is not None else getattr(mesh, "cell_boundary_mask", None)
+        has_surface = preview is not None or getattr(mesh, "surface_tractions", None) is not None
+        self.surface_opacity.setVisible(has_surface)
+        self.surface_color.setVisible(has_surface)
+        modes = [0]
+        if has_surface:
+            modes.append(1)
+        if mask is not None and np.any(mask):
+            modes.append(2)
+        self.use_surface.setVisible(len(modes) > 1)
+        if len(modes) == 1:
+            return "off"
+
+        mode = self.use_surface.value()
+        if mode not in modes:
+            mode = next((option for option in modes if option > mode), 0)
+            self.use_surface.setValue(mode)
+        next_mode = modes[(modes.index(mode) + 1) % len(modes)]
+        self.use_surface.button.setToolTip(("Hide segmentation.", "Show the segmented surface.",
+                                            "Show the FEM surface nodes.")[next_mode])
+        return ("off", "surface", "points")[mode]
+
+    def segmentation_style(self):
+        return dict(segmentation_color=self.surface_color.value(),
+                    segmentation_opacity=self.surface_opacity.value() / 100)
+
+    def set_traction_scale_visible(self, visible):
+        if visible and self.traction_auto_scale.isHidden():
+            self.traction_auto_scale.setValue(True)
+            self.traction_auto_scale.last_emited_value = True
+            self.traction_scale_max.setDisabled(True)
+        self.auto_scale.setVisible(not visible)
+        self.scale_max.setVisible(not visible)
+        self.traction_auto_scale.setVisible(visible)
+        self.traction_scale_max.setVisible(visible)
+
+    def traction_auto_scale_changed(self):
+        self.traction_scale_max.setDisabled(self.traction_auto_scale.value())
+        self.update_display()
+
+    def get_traction_scale_max(self):
+        if self.traction_auto_scale.value():
+            return None
+        try:
+            return self.traction_scale_max.value()
+        except ValueError:
+            # Re-entering the previous valid value must replace the fallback.
+            self.traction_scale_max.last_emited_value = None
+            return None
 
     def new_plotter(self, x, no_recursion=False):
         if self.plotter.theme == x:

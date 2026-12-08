@@ -61,14 +61,19 @@ class BatchEvaluateBase(QtWidgets.QWidget):
             self.tabs.setMinimumWidth(500)
             old_tab = None
             cam_pos = None
+            cam_projection = None
 
             def tab_changed(x):
-                nonlocal old_tab, cam_pos
+                nonlocal old_tab, cam_pos, cam_projection
                 tab = self.tabs.currentWidget()
                 if old_tab is not None and getattr(old_tab, "plotter", None):
                     cam_pos = old_tab.plotter.camera_position
+                    camera = old_tab.plotter.camera
+                    cam_projection = camera.parallel_projection, camera.parallel_scale, camera.view_angle
                 if cam_pos is not None and getattr(tab, "plotter", None):
                     tab.plotter.camera_position = cam_pos
+                    camera = tab.plotter.camera
+                    camera.parallel_projection, camera.parallel_scale, camera.view_angle = cam_projection
                 if old_tab is not None:
                     if getattr(tab, "t_slider", None) is not None and getattr(old_tab, "t_slider", None) is not None:
                         tab.t_slider.setValue(old_tab.t_slider.value())

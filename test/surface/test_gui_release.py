@@ -103,7 +103,7 @@ def test_official_file_in_gui_and_full_code_export(tmp_path, monkeypatch):
         assert calls[0]["seg_threshold_factor"] == pytest.approx(0.6)
         assert calls[0]["seg_dilate_layers"] == 2
         assert window.tabs.currentWidget() is window.tab5.tab.parent()
-        assert window.tab5.vtk_toolbar.use_surface.value() is True
+        assert window.tab5.vtk_toolbar.use_surface.value() == 1
         assert window.tabs.isTabEnabled(window.tabs.currentIndex())
         assert "segmentation failed" not in regularizer.input_button_preview_text.text()
         assert result.solvers[0].mesh._segmentation_preview is not None

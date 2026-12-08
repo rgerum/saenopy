@@ -30,7 +30,7 @@ iteration earlier.
 rel. conv. crit.
 ----------------
 Stops fitting when the relative standard deviations of the displacement error and weighted force penalty
-over the last 15 updates both fall below this value.
+over the last 15 updates both fall below this value. This stopping rule applies to both Classic and Surface fits.
 
 prev_t_as_start
 ---------------
@@ -43,6 +43,28 @@ Surface regularisation
 Uses a segmented cell stain to regularise forces at the cell surface and suppress forces in the surrounding matrix.
 Select the cell channel and check **preview segmentation** before calculating forces.
 Threshold method, factor and smoothing adjust the segmentation; dilation expands the selected surface nodes.
+
+Surface tractions
+~~~~~~~~~~~~~~~~~
+
+Completed Surface fits also save traction in Pa on the segmented interface.
+In the **Forces** tab, click the **Forces** button to cycle through traction
+magnitude, signed normal traction, tangential magnitude and force arrows.
+The colorbar identifies the active traction component. In the **Forces** tab
+and the deformation views, **Seg.**
+cycles through the segmented surface, FEM surface nodes and hidden.
+Older results with a saved node mask can show the nodes. When **Tractions**
+is active, **Seg.** cycles through colored triangles with translucent gray
+unassigned triangles, colored FEM nodes, and colored triangles with the
+unassigned area hidden. Use **Forces/Tractions** to cycle back to the force arrows.
+The outward normal points from the cell into the gel.
+The area integral recovers the assigned cell-on-gel force in N.
+
+The arrays are stored under ``result.solvers[frame].mesh.surface_tractions``,
+including triangle areas in m², outward unit normals and traction components.
+An archive with these fields uses result format 1.10 and needs a reader that
+supports that version. Results without these fields retain format 1.9.
+The current reader also opens older results.
 
 Additional surface images
 ~~~~~~~~~~~~~~~~~~~~~~~~~

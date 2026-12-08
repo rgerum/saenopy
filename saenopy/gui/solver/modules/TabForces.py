@@ -14,6 +14,8 @@ from .live_fit import displayed_solver, live_fit_available, fit_status_label
 
 import matplotlib.ticker as ticker
 
+TRACTION_COMPONENTS = (None, "magnitude", "normal", "tangential")
+
 
 class OmitLast30PercentLocator(ticker.AutoLocator):
     def __call__(self):
@@ -49,11 +51,17 @@ class TabForces(TabModule):
                     parent.shared_properties.add_property("z_slider", self)
 
                 self.vtk_toolbar = VTK_Toolbar(self.plotter, self.update_display, center=True,
-                                               shared_properties=self.parent.shared_properties).addToLayout()
-
+                                               shared_properties=self.parent.shared_properties,
+                                               traction_controls=True).addToLayout()
                 self.t_slider = QTimeSlider(connected=self.update_display).addToLayout()
                 self.tab.parent().t_slider = self.t_slider
                 self.parent.t_slider = self.t_slider
+                self.vtk_toolbar.use_tractions.button.clicked.connect(self._traction_mode_clicked)
+
+    def _traction_mode_clicked(self):
+        if self.vtk_toolbar.use_tractions.value() == 1 and self.vtk_toolbar.use_surface.value() == 0:
+            self.vtk_toolbar.use_surface.setValue(1)
+        self.update_display()
 
     def z_slider_value_changed(self):
         self.update_display()
@@ -85,6 +93,8 @@ class TabForces(TabModule):
         super().resultChanged(result)
 
     def setResult(self, result: Result):
+        if result is not self.result:
+            self.vtk_toolbar.use_tractions.setValue(0)
         super().setResult(result)
         self.update_fit_status()
         if result and result.stacks and result.stacks[0]:
@@ -107,12 +117,20 @@ class TabForces(TabModule):
 
         available = self.frame_available(self.result, self.t_slider.value())
         M = displayed_solver(self.result, self.t_slider.value()) if available else None
+        mesh = getattr(M, "mesh", None)
+        traction_data = getattr(mesh, "surface_tractions", None)
+        has_tractions = traction_data is not None and M.regularisation_results is not None
+        toolbar = self.vtk_toolbar
+        segmentation_view = toolbar.segmentation_view(mesh)
+        toolbar.use_tractions.setVisible(has_tractions)
+        traction_component = TRACTION_COMPONENTS[toolbar.use_tractions.value()] if has_tractions else None
+        show_tractions = traction_component is not None
+        toolbar.set_traction_scale_visible(show_tractions)
         if M is not None:
             cam_pos = None
             if self.plotter.camera_position is not None and CamPos.cam_pos_initialized is True:
                 cam_pos = self.plotter.camera_position
             CamPos.cam_pos_initialized = True
-            mesh = M.mesh
             # Pending refits retain fields for warm starts, not for display as
             # current forces. Live snapshots can precede the first fit record.
             has_fit = (M.regularisation_results is not None
@@ -142,11 +160,11 @@ class TabForces(TabModule):
             # only the segmented surface is shown (drawing a zero vector field would
             # divide by zero when the glyphs are auto-scaled).
             has_forces = False
-            if has_fit and M.mesh.forces is not None:
+            if has_fit and not show_tractions and M.mesh.forces is not None:
                 fmag = np.linalg.norm(M.mesh.forces, axis=1)
                 has_forces = bool(np.any(np.isfinite(fmag)) and np.nanmax(fmag) > 0)
 
-            show_surface = self.vtk_toolbar.use_surface.value()
+            segmentation_style = toolbar.segmentation_style()
             if has_forces:
                 if M.mesh.regularisation_mask is not None:
                     f = -M.mesh.forces * M.mesh.regularisation_mask[:, None]
@@ -154,21 +172,26 @@ class TabForces(TabModule):
                     f = -M.mesh.forces
 
                 showVectorField(self.plotter, M.mesh, f, "forces", center=center, center_color=center_color,
-                                factor=0.15 * self.vtk_toolbar.arrow_scale.value(),
+                                factor=0.12 * self.vtk_toolbar.arrow_scale.value(),
                                 colormap=self.vtk_toolbar.colormap_chooser.value(),
                                 colormap2=self.vtk_toolbar.colormap_chooser2.value(),
                                 scalebar_max=self.vtk_toolbar.getScaleMax(), show_nan=self.vtk_toolbar.use_nans.value(),
                                 display_image=display_image, show_grid=self.vtk_toolbar.show_grid.value(),
                                 stack_shape=stack_shape, log_scale=self.vtk_toolbar.use_log.value(),
-                                show_surface=show_surface)
+                                segmentation_view=segmentation_view, **segmentation_style)
             else:
-                # preview only: no forces yet -> still show the segmented surface nodes
-                # (field=None draws no arrows, show_surface draws the cyan dots)
+                mesh_bounds = None
+                if show_tractions or segmentation_view != "off":
+                    mesh_bounds = (mesh.nodes.min(axis=0) * 1e6, mesh.nodes.max(axis=0) * 1e6)
+                traction_max = toolbar.get_traction_scale_max() if show_tractions else None
                 showVectorField(self.plotter, M.mesh, None, "forces",
                                 display_image=display_image,
                                 colormap2=self.vtk_toolbar.colormap_chooser2.value(),
                                 show_grid=self.vtk_toolbar.show_grid.value(),
-                                stack_shape=stack_shape, show_surface=show_surface)
+                                stack_shape=stack_shape, stack_min_max=mesh_bounds, segmentation_view=segmentation_view,
+                                scalebar_max=traction_max, log_scale=toolbar.use_log.value(),
+                                traction_component=traction_component,
+                                traction_on_nodes=segmentation_view == "points", **segmentation_style)
             if cam_pos is not None:
                 self.plotter.camera_position = cam_pos
         else:

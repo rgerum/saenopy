@@ -57,7 +57,7 @@ class SolverMesh(Mesh):
     __save_parameters__ = ["nodes", "tetrahedra", "displacements", "forces",
                            "displacements_fixed", "displacements_target", "displacements_target_mask",
                            "forces_target", "forces_border", "strain_energy", "movable", "cell_boundary_mask",
-                           "regularisation_mask"]
+                           "regularisation_mask", "surface_tractions"]
     number_tetrahedra = 0  # the number of tetrahedra
     number_nodes = 0  # the number of vertices
 
@@ -86,6 +86,7 @@ class SolverMesh(Mesh):
     regularisation_mask: np.ndarray = field(validators=check_node_scalar_field, default=None)
     #cell_boundary_mask: NDArray[Shape["N_c"], Bool] = field(validators=check_node_scalar_field, default=None)
     cell_boundary_mask: np.ndarray = field(validators=check_node_scalar_field, default=None)
+    surface_tractions = None  # optional face fields on the segmented interface
 
     #forces: NDArray[Shape["N_c, 3"], Float] = field(doc="the global forces on each node, dimensions: N_c x 3",
     forces: np.ndarray = field(doc="the global forces on each node, dimensions: N_c x 3",
@@ -105,6 +106,12 @@ class SolverMesh(Mesh):
     connections: np.ndarray = None
     connections_valid = False
 
+    def to_dict(self):
+        data = super().to_dict()
+        if self.surface_tractions is None:
+            data.pop("surface_tractions")
+        return data
+
     @classmethod
     def from_dict(cls, data_dict):
         if "forces_border" not in data_dict:
@@ -116,6 +123,7 @@ class SolverMesh(Mesh):
                 data_dict["forces"][~regularisation_mask] = 0
             else:
                 data_dict["forces_border"] = None
+        data_dict.setdefault("surface_tractions", None)
         return super().from_dict(data_dict)
 
 class RegularisationParameterDict(TypedDict):
@@ -172,6 +180,7 @@ class Solver(Saveable):
         self.mesh.movable = np.ones(self.mesh.number_nodes, dtype=bool)
         self.mesh.displacements = np.zeros((self.mesh.number_nodes, 3))
         self.mesh.forces = np.zeros((self.mesh.number_nodes, 3))
+        self.mesh.surface_tractions = None
         self.mesh.forces_target = np.zeros((self.mesh.number_nodes, 3))
 
     #def set_boundary_condition(self, displacements: NDArray[Shape["N_c, 3"], Float] = None,
@@ -421,6 +430,7 @@ class Solver(Saveable):
 
         # store the global forces in self.mesh.forces
         # transform from N_T x 4 x 3 -> N_v x 3
+        self.mesh.surface_tractions = None
         self.mesh.forces[:] = np.bincount(self._f_slot, weights=f_glo.ravel(),
                                           minlength=self.mesh.number_nodes * 3).reshape(self.mesh.forces.shape)
 

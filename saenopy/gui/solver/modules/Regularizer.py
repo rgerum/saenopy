@@ -447,7 +447,8 @@ class Regularizer(PipelineModule):
                 f"threshold {used:.1f} → {int(mask.sum())} surface nodes "
                 f"({mask.mean() * 100:.1f}%)\n{status}")
             viewer = self.parent.tab5
-            viewer.vtk_toolbar.use_surface.setValue(True)
+            viewer.vtk_toolbar.use_tractions.setValue(False)
+            viewer.vtk_toolbar.use_surface.setValue(1)
             self.parent.result_changed.emit(self.result)
             self.parent.tabs.setCurrentWidget(viewer.tab.parent())
             viewer.update_display()
@@ -536,6 +537,7 @@ class Regularizer(PipelineModule):
             for solver in result.solvers:
                 solver.regularisation_results = None
                 solver.regularisation_parameters = None
+                solver.mesh.surface_tractions = None
                 solver.relrec = None
             result._retry_all_frames = False
         result._segmentation_error = None
@@ -622,6 +624,7 @@ class Regularizer(PipelineModule):
                 params.setdefault(key, value)
         params.setdefault("surface", (result.solve_parameters or {}).get("surface", False))
         params.pop("cg_maxiter_factor", None)
+        params.pop("surface_min_iterations", None)
         params.setdefault("seg_smoothing_sigma_um", DEFAULT_SMOOTHING_SIGMA_UM)
         channels = (getattr(result.stacks[0], "channels", None) or []) if result.stacks else []
         params.setdefault("seg_channel", 1 if len(channels) > 1 else 0)
@@ -703,7 +706,7 @@ class Regularizer(PipelineModule):
         # params with convert text Nones to real Nones
         export_solve_parameters = {
             key: value for key, value in self.result.solve_parameters_tmp.items()
-            if key not in {"surface_area_method", "cg_maxiter_factor"}
+            if key not in {"surface_area_method", "cg_maxiter_factor", "surface_min_iterations"}
         }
         export_solve_parameters["physical_normalization"] = True
         export_solve_parameters.setdefault("solver_precision", 1e-18)

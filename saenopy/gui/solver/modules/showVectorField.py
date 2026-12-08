@@ -2,7 +2,13 @@ import pyvista as pv
 from pyvistaqt import QtInteractor
 import numpy as np
 import matplotlib.pyplot as plt
+from matplotlib.colors import LinearSegmentedColormap
 from saenopy.solver import Solver
+
+
+NORMAL_TRACTION_CMAP = LinearSegmentedColormap.from_list(
+    "signed_normal_traction", ["#428ac1", "#3b6594", "#2f3542", "#97535c", "#cb6254"]
+)
 
 
 def getVectorFieldImage(self, use_fixed_contrast_if_available=False, use_2D=False):
@@ -47,8 +53,21 @@ def getVectorFieldImage(self, use_fixed_contrast_if_available=False, use_2D=Fals
         display_image = None
     return display_image
 
-def _draw_surface_nodes(plotter, obj, show_surface):
-    """Draw the surface-regularization nodes (``obj.cell_boundary_mask``) as solid
+def _surface_node_spheres(points):
+    """Draw FEM locations as spheres sized in the same units as the mesh."""
+    from scipy.spatial import cKDTree
+
+    spacing = 10.
+    if len(points.points) > 1:
+        distances, _ = cKDTree(points.points).query(points.points, k=2)
+        spacing = float(np.median(distances[:, 1]))
+    radius = max(spacing * .3, 1.)
+    sphere = pv.Sphere(radius=radius, theta_resolution=16, phi_resolution=12)
+    return points.glyph(geom=sphere, scale=False, orient=False)
+
+
+def _draw_surface_nodes(plotter, obj, show_surface, *, show_preview_mesh=True, offset_um=None, opacity=1.):
+    """Draw the surface-regularization nodes (``obj.cell_boundary_mask``) as
     cyan SPHERES, or remove them. Called from INSIDE showVectorField so it shares the
     same (deferred) render as the NaN dots -- that is why an earlier post-hoc overlay
     stayed invisible. Real spheres (not screen-space points) are used because the
@@ -64,30 +83,95 @@ def _draw_surface_nodes(plotter, obj, show_surface):
     mask = getattr(obj, "cell_boundary_mask", None)
     if preview is not None:
         vertices, faces, mask = preview  # micrometres, same centered frame as FE nodes
-        triangles = np.column_stack((np.full(len(faces), 3), faces)).ravel()
-        plotter.add_mesh(pv.PolyData(vertices, triangles), color="cyan", opacity=.22,
-                         show_scalar_bar=False, name="segmentation_surface", render=False)
+        if show_preview_mesh:
+            triangles = np.column_stack((np.full(len(faces), 3), faces)).ravel()
+            plotter.add_mesh(pv.PolyData(vertices, triangles), color="cyan", opacity=.22,
+                             show_scalar_bar=False, name="segmentation_surface", render=False)
     if mask is None:
         return
     mask = np.asarray(mask, dtype=bool)
     if not mask.any():
         return
     pts = np.asarray(obj.nodes)[mask] * 1e6      # µm, matching showVectorField
-    # sphere radius ~ a third of the node spacing so the spheres are clearly visible
-    # in the field but do not overlap into a blob
-    try:
-        from scipy.spatial import cKDTree
-        nn = cKDTree(pts).query(pts, k=min(2, len(pts)))[0]
-        spacing = np.median(nn[:, 1]) if nn.ndim == 2 and nn.shape[1] > 1 else 10.0
-    except Exception:
-        spacing = 10.0
-    radius = max(float(spacing) * 0.3, 1.0)
-    spheres = pv.PolyData(pts).glyph(geom=pv.Sphere(radius=radius), scale=False, orient=False)
-    plotter.add_mesh(spheres, color="cyan", show_scalar_bar=False,
+    if offset_um is not None:
+        pts += offset_um
+    plotter.add_mesh(_surface_node_spheres(pv.PolyData(pts)), color="cyan", opacity=opacity, show_scalar_bar=False,
                      name="surface_nodes", render=False)
 
 
-def showVectorField2(self, M, points_name):
+def _draw_segmentation_surface(plotter, obj, *, offset_um=None, color="lightgray", opacity=.18):
+    preview = getattr(obj, "_segmentation_preview", None)
+    data = getattr(obj, "surface_tractions", None)
+    if preview is not None:
+        vertices_um, faces, _ = preview
+    elif data is not None:
+        vertices_um, faces = data["vertices_m"] * 1e6, data["faces"]
+    else:
+        return
+    if offset_um is not None:
+        vertices_um = vertices_um + offset_um
+    surface = pv.PolyData.from_regular_faces(vertices_um, faces)
+    plotter.add_mesh(surface, color=color, opacity=opacity, lighting=False, show_scalar_bar=False,
+                     name="segmentation_surface", render=False)
+
+
+def _draw_surface_tractions(plotter, data, component, *, nodes_m=None, scalebar_max=None, log_scale=False,
+                            missing_color="lightgray", missing_opacity=.18):
+    plotter.renderer.remove_actor("surface_tractions", render=False)
+    if data is None or component is None:
+        return
+    # The traction map owns its linear range independently of the force glyphs.
+    plotter.auto_value = None
+    if component == "normal":
+        values = data["normal_traction_pa"]
+        title, colormap = "Normal traction (Pa)", NORMAL_TRACTION_CMAP
+    else:
+        if component == "tangential":
+            values = data["tangential_magnitude_pa"]
+            title = "Tangential traction (Pa)"
+        else:
+            values = np.linalg.norm(data["traction_pa"], axis=1)
+            title = "Traction magnitude (Pa)"
+        colormap = "viridis"
+    maximum = scalebar_max
+    if maximum is None or not np.isfinite(maximum) or maximum <= 0:
+        magnitudes = np.abs(values[np.isfinite(values)])
+        maximum = np.percentile(magnitudes, 99) if magnitudes.size else 0.
+        if maximum <= 0:
+            maximum = magnitudes.max(initial=0.) or 1.
+    limits = (-maximum if component == "normal" else 0., maximum)
+    colors = pv.LookupTable(cmap=colormap, scalar_range=limits, nan_color=missing_color, n_values=512)
+    colors.nan_opacity = missing_opacity
+    levels = np.linspace(*limits, colors.n_values)
+    relative = levels / maximum
+    if log_scale:
+        # Warp the palette and keep the data and colorbar in Pa. log1p
+        # preserves zero and symmetric colors for signed normal tractions.
+        palette = np.sign(relative) * np.log1p(100 * np.abs(relative)) / np.log1p(100)
+        if component == "normal":
+            palette = (palette + 1) / 2
+        colors.values = plt.get_cmap(colormap)(palette, bytes=True)
+    # Keep the same fade near zero in both display modes.
+    opacity = .06 + .94 * np.clip(np.abs(relative) / .12, 0, 1)
+    colors.apply_opacity(np.rint(opacity * 255).astype(np.uint8))
+    mesh_options = dict(scalars="traction", cmap=colors, clim=limits,
+                        lighting=False, scalar_bar_args={"title": title, "fmt": "%.3g",
+                                                         "width": .65, "position_x": .175,
+                                                         "use_opacity": False},
+                        name="surface_tractions", render=False)
+    if nodes_m is not None:
+        # FEM nodes visualize their projected triangle's value in Pa. Nodes
+        # sharing a patch repeat its traction without adding force again.
+        points = pv.PolyData(nodes_m[data["source_nodes"]] * 1e6)
+        points.point_data["traction"] = values[data["source_faces"]]
+        plotter.add_mesh(_surface_node_spheres(points), **mesh_options)
+    else:
+        surface = pv.PolyData.from_regular_faces(data["vertices_m"] * 1e6, data["faces"])
+        surface.cell_data["traction"] = values
+        plotter.add_mesh(surface, **mesh_options)
+
+
+def showVectorField2(self, M, points_name, *, segmentation_mesh=None, segmentation_offset_um=None):
     display_image = getVectorFieldImage(self)
 
     try:
@@ -99,6 +183,7 @@ def showVectorField2(self, M, points_name):
         stack_shape = np.array(self.result.stacks[0].shape[:3]) * np.array(self.result.stacks[0].voxel_size)
     else:
         stack_shape = None
+    segmentation_mesh = M if segmentation_mesh is None else segmentation_mesh
     showVectorField(self.plotter, M, field, points_name,
                     scalebar_max=self.vtk_toolbar.getScaleMax(), show_nan=self.vtk_toolbar.use_nans.value(),
                     display_image=display_image, show_grid=self.vtk_toolbar.show_grid.value(),
@@ -106,14 +191,17 @@ def showVectorField2(self, M, points_name):
                     colormap=self.vtk_toolbar.colormap_chooser.value(),
                     colormap2=self.vtk_toolbar.colormap_chooser2.value(),
                     stack_shape=stack_shape,
-                    show_surface=getattr(self.vtk_toolbar, "use_surface", None) is not None
-                                 and self.vtk_toolbar.use_surface.value())
+                    segmentation_view=self.vtk_toolbar.segmentation_view(segmentation_mesh),
+                    segmentation_mesh=segmentation_mesh, segmentation_offset_um=segmentation_offset_um,
+                    segmentation_points_opacity=.85, **self.vtk_toolbar.segmentation_style())
 
 
 def showVectorField(plotter: QtInteractor, obj: Solver, field: np.ndarray, name: str, center=None, center_color="m", show_nan=True, stack_shape=None,
                     show_all_points=False, factor=.1, scalebar_max=None, display_image=None, show_grid=True,
                     colormap="turbo", colormap2=None, stack_min_max=None, arrow_opacity=1, skip=1, log_scale=False,
-                    show_surface=False):
+                    show_surface=False, *, traction_component=None, traction_on_nodes=False,
+                    segmentation_view=None, segmentation_mesh=None, segmentation_offset_um=None,
+                    segmentation_color="lightgray", segmentation_opacity=.18, segmentation_points_opacity=1.):
     # ensure that the image is either with color channels or no channels
     if (display_image is not None) and (display_image[0].shape[2] == 1):
         display_image[0] = display_image[0][:, :, 0]
@@ -178,7 +266,8 @@ def showVectorField(plotter: QtInteractor, obj: Solver, field: np.ndarray, name:
             arrows = None
             if np.any(np.isfinite(magnitudes) & (magnitudes > 0)):
                 norm_stack_size = np.abs(np.max(obj_R) - np.min(obj_R))
-                maximum = np.nanmax(magnitudes) if scalebar_max is None else scalebar_max
+                # The force color limit must not change glyph sizes.
+                maximum = np.nanmax(magnitudes) if name == "forces" or scalebar_max is None else scalebar_max
                 factor = factor * norm_stack_size / maximum
                 arrows = point_cloud.glyph(orient=name, scale=name + "_mag2", factor=factor)
 
@@ -253,7 +342,21 @@ def showVectorField(plotter: QtInteractor, obj: Solver, field: np.ndarray, name:
             plotter.remove_actor("image_mesh")
 
         # surface-regularization nodes (drawn here so they share the deferred render)
-        _draw_surface_nodes(plotter, obj, show_surface)
+        overlay_mesh = obj if segmentation_mesh is None else segmentation_mesh
+        show_nodes = show_surface if segmentation_view is None else segmentation_view == "points"
+        _draw_surface_nodes(plotter, overlay_mesh, show_nodes and traction_component is None,
+                            show_preview_mesh=segmentation_view is None, offset_um=segmentation_offset_um,
+                            opacity=segmentation_points_opacity)
+        if segmentation_view == "surface" and traction_component is None:
+            _draw_segmentation_surface(plotter, overlay_mesh, offset_um=segmentation_offset_um,
+                                       color=segmentation_color, opacity=segmentation_opacity)
+        if traction_component is not None or "surface_tractions" in plotter.actors:
+            # Seg. off hides the neutral mask and keeps the colored interface.
+            mask_opacity = 0. if segmentation_view == "off" else segmentation_opacity
+            _draw_surface_tractions(plotter, getattr(obj, "surface_tractions", None), traction_component,
+                                    nodes_m=obj.nodes if traction_component and traction_on_nodes else None,
+                                    scalebar_max=scalebar_max, log_scale=log_scale, missing_color=segmentation_color,
+                                    missing_opacity=mask_opacity)
 
         plotter.remove_bounds_axes()
 

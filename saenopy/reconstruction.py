@@ -6,10 +6,11 @@ import numpy as np
 from . import physical_regularization as pr
 from . import surface_regularization as sr
 from .materials import SemiAffineFiberMaterial
+from .surface_tractions import compute_surface_tractions
 
 
-def segment_with_params(result, index, params):
-    """Segment this frame, recomputing its threshold after smoothing.
+def segment_with_params(result, index, params, *, threshold=None):
+    """Segment this frame, normally recomputing its threshold after smoothing.
 
     Time series share settings, not masks or absolute intensity thresholds.
     """
@@ -55,9 +56,10 @@ def segment_with_params(result, index, params):
         raise sr.SegmentationError("Surface smoothing must be finite and nonnegative (µm).")
     if sigma_um > 0:
         smooth = sr.smoothing_sigma_voxels(sigma_um, stack.voxel_size)
-    threshold = sr.auto_threshold(
-        image, method=params.get("seg_threshold_method", sr.DEFAULT_THRESHOLD_METHOD),
-        factor=float(params.get("seg_threshold_factor", sr.DEFAULT_THRESHOLD_FACTOR)), smooth=smooth)
+    if threshold is None:
+        threshold = sr.auto_threshold(
+            image, method=params.get("seg_threshold_method", sr.DEFAULT_THRESHOLD_METHOD),
+            factor=float(params.get("seg_threshold_factor", sr.DEFAULT_THRESHOLD_FACTOR)), smooth=smooth)
     body, shell = sr.segment_cell(
         image, stack.voxel_size, threshold=threshold, smooth=smooth,
         fill_xy_holes=sigma_um > 0)
@@ -70,6 +72,11 @@ def segmented_surface_area(body, voxel_size):
     Voxel sizes are XYZ in micrometres. A body touching the image edge is
     reported as open; no artificial end cap or missing surface is added.
     """
+    return _segmented_interface(body, voxel_size)[2]
+
+
+def _segmented_interface(body, voxel_size):
+    """Return centered solver-space vertices, outward faces, and legacy area."""
     from skimage.measure import marching_cubes, mesh_surface_area
     body = np.asarray(body, dtype=bool)
     if body.ndim != 3 or not np.any(body):
@@ -81,10 +88,50 @@ def segmented_surface_area(body, voxel_size):
     voxel = np.asarray(voxel_size, dtype=float)
     if voxel.shape != (3,) or not np.all(np.isfinite(voxel)) or np.any(voxel <= 0):
         raise ValueError("voxel_size must contain three positive finite values")
-    vertices, triangles, _, _ = marching_cubes(
-        body.astype(np.float32), level=0.5,
-        spacing=tuple(voxel[[1, 0, 2]] * 1e-6))
-    return float(mesh_surface_area(vertices, triangles))
+    spacing_m = voxel[[1, 0, 2]] * 1e-6
+    vertices, triangles, _, _ = marching_cubes(body.astype(np.float32), level=0.5, spacing=tuple(spacing_m))
+    # Keep the original area arithmetic for force regularization. Reverse
+    # the default scikit-image winding for outward normals in solver YXZ.
+    area = float(mesh_surface_area(vertices, triangles))
+    return vertices - (np.asarray(body.shape) - 1) / 2 * spacing_m, triangles[:, ::-1], area
+
+
+def add_surface_tractions(result, index=0, *, body=None):
+    """Attach tractions to an existing Surface fit without running the solver.
+
+    Supply the original YXZ segmentation mask when available. Otherwise
+    replay it using the saved parameters, threshold and source image for this
+    frame, and check its node selection against the fit.
+    Use ``result.save(new_path)`` to write a copy with the added fields.
+    """
+    solver = result.solvers[index]
+    if (solver is None or solver.mesh.cell_boundary_mask is None or solver.regularisation_results is None
+            or (solver.regularisation_parameters or {}).get("cancelled", False)):
+        raise ValueError("a completed Surface force field is required")
+    mesh = solver.mesh
+    params = result.solve_parameters or {}
+    fit_params = solver.regularisation_parameters or {}
+    element_size_um = float(result.mesh_parameters["element_size"])
+    if body is None:
+        stack, _, body, shell, _ = segment_with_params(
+            result, index, params, threshold=fit_params.get("segmentation_threshold"))
+        active = mesh.regularisation_mask & mesh.movable
+        replayed = sr.surface_node_mask(mesh.nodes, shell, element_size_um,
+                                       dilate_layers=int(params.get("seg_dilate_layers", 1)))
+        if not np.array_equal(replayed & active, mesh.cell_boundary_mask & active):
+            raise ValueError("replayed segmentation differs from the saved Surface nodes; supply the original mask")
+    else:
+        stack = result.stacks[index]
+        selection = params.get("seg_channel")
+        if isinstance(selection, str) and selection.startswith("local:"):
+            from .image_sources import get_image_source
+            stack = get_image_source(result, selection, index)
+    vertices, faces, area = _segmented_interface(body, stack.voxel_size)
+    saved_area = fit_params.get("surface_area_m2")
+    if saved_area is not None and not np.isclose(area, saved_area, rtol=2e-8, atol=0.):
+        raise ValueError("segmentation area differs from the saved Surface area; supply the original mask")
+    mesh.surface_tractions = compute_surface_tractions(mesh, vertices, faces, element_size_um * 1e-6)
+    return mesh.surface_tractions
 
 
 def prepare_surface(result, index=0, parameters=None, *, include_piv=False):
@@ -99,10 +146,10 @@ def prepare_surface(result, index=0, parameters=None, *, include_piv=False):
     mask &= solver.mesh.regularisation_mask & solver.mesh.movable
     if not mask.any():
         raise ValueError("segmentation selected no active surface nodes")
-    area = segmented_surface_area(body, stack.voxel_size)
+    vertices, faces, area = _segmented_interface(body, stack.voxel_size)
     geometry = dict(mask=mask, inside=sr.inside_cell_mask(
         solver.mesh.nodes, body, stack.voxel_size, image.shape),
-        area_m2=area, threshold=float(threshold),
+        area_m2=area, threshold=float(threshold), interface=(vertices, faces),
         open_surface=any(np.any(np.take(body, [0, -1], axis=axis)) for axis in range(3)))
     if include_piv:
         nodes = result.mesh_piv[index].nodes
@@ -126,13 +173,12 @@ def fit_result(result, index=0, *, parameters=None, material_parameters=None,
     """
     params = dict(result.solve_parameters or {})
     params.update(parameters or {})
-    for obsolete in ("surface_area_method", "cg_maxiter_factor"):
+    for obsolete in ("surface_area_method", "cg_maxiter_factor", "surface_min_iterations"):
         params.pop(obsolete, None)
     if params.get("surface", False):
         params["physical_normalization"] = True
     params.setdefault("alpha_reference_element_size_um", pr.DEFAULT_REFERENCE_ELEMENT_SIZE_UM)
     params.setdefault("scaling_exponent", pr.DEFAULT_SCALING_EXPONENT)
-    params.setdefault("surface_min_iterations", sr.DEFAULT_MIN_ITERATIONS)
     params.setdefault("solver_precision", 1e-18)
     # Remove unreleased experimental controls when refitting saved V9/V10 results.
     params.pop("stop_on_stagnation", None)
@@ -148,6 +194,7 @@ def fit_result(result, index=0, *, parameters=None, material_parameters=None,
         geometry = prepared_surface if prepared_surface is not None else prepare_surface(result, index, params)
     pr.reset_solver(solver)
     solver.mesh.cell_boundary_mask = None
+    solver.mesh.surface_tractions = None
     # A vector target needs all three finite components. Partial NaNs would
     # otherwise enter the linear system and invalidate the entire force field.
     solver.mesh.displacements_target_mask = np.all(
@@ -172,8 +219,6 @@ def fit_result(result, index=0, *, parameters=None, material_parameters=None,
                   max_iterations=int(params.get("max_iterations", 300)),
                   rel_conv_crit=float(params.get("rel_conv_crit", 0.01)),
                   callback=callback, cancel_signal=cancel_signal, verbose=verbose)
-    if surface:
-        kwargs["i_min"] = min(int(params["surface_min_iterations"]), kwargs["max_iterations"])
     if params.get("physical_normalization", False):
         pr.solve_regularized(
             solver, alpha=float(params.get("alpha", 1e10)),
@@ -189,5 +234,11 @@ def fit_result(result, index=0, *, parameters=None, material_parameters=None,
     if geometry is not None:
         solver.regularisation_parameters["segmentation_threshold"] = geometry["threshold"]
         solver.regularisation_parameters["surface_is_open"] = bool(geometry.get("open_surface", False))
-    solver.regularisation_parameters["surface_min_iterations"] = kwargs.get("i_min", 12)
+    if surface and "interface" in geometry and not solver.regularisation_parameters.get("cancelled", False):
+        try:
+            solver.mesh.surface_tractions = compute_surface_tractions(
+                solver.mesh, *geometry["interface"], float(result.mesh_parameters["element_size"]) * 1e-6)
+        except ValueError as error:
+            import warnings
+            warnings.warn(f"Surface tractions unavailable: {error}", RuntimeWarning, stacklevel=2)
     return solver

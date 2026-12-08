@@ -8,12 +8,16 @@ import numpy as np
 import pandas as pd
 from matplotlib import pyplot as plt
 from matplotlib.backends.backend_qt import NavigationToolbar2QT as NavigationToolbar
+from matplotlib.container import BarContainer
 from qtpy import QtWidgets, QtCore, QtGui
 import qtawesome as qta
 
 from saenopy.gui.common import QtShortCuts
 from saenopy.gui.common.code_export import export_as_string
 from saenopy.gui.common.gui_classes import ListWidget, MatplotlibWidget, execute
+
+
+COMPARISON_TIME_MARKER = "analysis-comparison-time"
 
 
 class AddFilesDialog(QtWidgets.QDialog):
@@ -54,6 +58,59 @@ class ExportDialog(QtWidgets.QDialog):
                 layout3.addStretch()
                 self.button_addList = QtShortCuts.QPushButton(None, "cancel", self.reject)
                 self.button_addList = QtShortCuts.QPushButton(None, "ok", self.accept)
+
+
+class AnalysisCanvas(MatplotlibWidget):
+    def __init__(self, parent=None, **kwargs):
+        self.palette_widget = parent
+        super().__init__(parent, **kwargs)
+        if parent is not None:
+            # Qt can skip individual palette notifications for styled widgets.
+            parent.installEventFilter(self)
+
+    def draw(self):
+        palette = (self.palette_widget or self).palette()
+        background = palette.color(QtGui.QPalette.Window).name()
+        foreground = palette.color(QtGui.QPalette.WindowText).name()
+        border = palette.color(QtGui.QPalette.Mid).name()
+        self.figure.set_facecolor(background)
+        for axes in self.figure.axes:
+            axes.set_facecolor(background)
+            axes.tick_params(which="both", colors=foreground, grid_color=border)
+            for axis in (axes.xaxis, axes.yaxis):
+                axis.label.set_color(foreground)
+                axis.get_offset_text().set_color(foreground)
+            axes.title.set_color(foreground)
+            for spine in axes.spines.values():
+                spine.set_color(border)
+            for label in axes.texts:
+                label.set_color(foreground)
+            for line in axes.lines:
+                if line.get_gid() == COMPARISON_TIME_MARKER:
+                    line.set_color(foreground)
+            for container in axes.containers:
+                if isinstance(container, BarContainer) and container.errorbar is not None:
+                    _, caps, bar_lines = container.errorbar.lines
+                    for cap in caps:
+                        cap.set(color=foreground, markeredgecolor=foreground)
+                    for collection in bar_lines:
+                        collection.set_color(foreground)
+            legend = axes.get_legend()
+            if legend is not None:
+                legend.get_frame().set(facecolor=background, edgecolor=border)
+                for label in [legend.get_title(), *legend.get_texts()]:
+                    label.set_color(foreground)
+        super().draw()
+
+    def changeEvent(self, event):
+        super().changeEvent(event)
+        if event.type() == QtCore.QEvent.PaletteChange and hasattr(self, "manager"):
+            self.draw_idle()
+
+    def eventFilter(self, watched, event):
+        if event.type() == QtCore.QEvent.PaletteChange:
+            self.draw_idle()
+        return super().eventFilter(watched, event)
 
 
 class PlottingWindowBase(QtWidgets.QWidget):
@@ -154,7 +211,7 @@ class PlottingWindowBase(QtWidgets.QWidget):
             with QtShortCuts.QGroupBox(main_layout, "Plot Forces") as (_, layout):
                 self.add_parameters()
 
-                self.canvas = MatplotlibWidget(self)
+                self.canvas = AnalysisCanvas(self)
                 layout.addWidget(self.canvas)
                 layout.addWidget(NavigationToolbar(self.canvas, self))
 
@@ -414,7 +471,7 @@ class PlottingWindowBase(QtWidgets.QWidget):
         # add a vertical line where the comparison time is
         if getattr(self, "input_tbar", None) and self.input_tbar.value() is not None:
             comp_h = self.get_comparison_index() * (res.iloc[1][self.time_key] - res.iloc[0][self.time_key])
-            plt.axvline(comp_h/factor, color="k")
+            plt.axvline(comp_h/factor, gid=COMPARISON_TIME_MARKER)
 
         color_dict = {d[0]: d[3] for d in self.data_folders}
 

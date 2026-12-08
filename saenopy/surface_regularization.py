@@ -21,7 +21,6 @@ from __future__ import annotations
 import numpy as np
 from time import monotonic
 
-DEFAULT_MIN_ITERATIONS = 60
 DEFAULT_SEG_CHANNEL = 0
 DEFAULT_SMOOTHING_SIGMA_UM = 0.0  # 0 selects the historical 2-pixel segmentation.
 

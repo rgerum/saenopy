@@ -11,6 +11,7 @@ from .VTK_Toolbar import VTK_Toolbar
 from .showVectorField import showVectorField2
 from saenopy.gui.common.TabModule import TabModule
 from saenopy.mesh_boundaries import FIXED_FACES
+from .live_fit import displayed_solver
 
 
 class CamPos:
@@ -41,7 +42,9 @@ class TabPiv(TabModule):
                         lambda value: parent.shared_properties.change_property("z_slider", value, self))
                     parent.shared_properties.add_property("z_slider", self)
 
-                self.vtk_toolbar = VTK_Toolbar(self.plotter, self.update_display, "deformation", z_slider=self.z_slider, shared_properties=self.parent.shared_properties).addToLayout()
+                self.vtk_toolbar = VTK_Toolbar(self.plotter, self.update_display, "deformation", z_slider=self.z_slider,
+                                               segmentation_controls=True,
+                                               shared_properties=self.parent.shared_properties).addToLayout()
                 self.t_slider = QTimeSlider(connected=self.update_display).addToLayout()
                 self.tab.parent().t_slider = self.t_slider
 
@@ -129,6 +132,7 @@ class TabPiv(TabModule):
         mesh = self.current_piv_mesh()
 
         if mesh is None:
+            self.vtk_toolbar.segmentation_view(None)
             plotter.clear()
             self._boundary_actors.clear()
             self._boundary_overlay_dirty = True
@@ -140,7 +144,15 @@ class TabPiv(TabModule):
             str(self.result.piv_parameters) + f"\nNodes {mesh.nodes.shape[0]}\nTets {mesh.tetrahedra.shape[0]}")
 
         if mesh.displacements_measured is not None:
-            showVectorField2(self, mesh, "displacements_measured")
+            solver = displayed_solver(self.result, self.t_slider.value())
+            segmentation_mesh = getattr(solver, "mesh", None)
+            # Interpolation centers the PIV mesh before fitting. Undo that
+            # translation for the FEM overlay in the measured PIV view.
+            offset_um = None
+            if segmentation_mesh is not None:
+                offset_um = (mesh.nodes.min(axis=0) + mesh.nodes.max(axis=0)) * 0.5e6
+            showVectorField2(self, mesh, "displacements_measured", segmentation_mesh=segmentation_mesh,
+                             segmentation_offset_um=offset_um)
 
         if cam_pos is not None:
             plotter.camera_position = cam_pos

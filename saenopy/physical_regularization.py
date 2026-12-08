@@ -291,15 +291,12 @@ def solve_regularized(solver, alpha: float, element_size_um: float, *,
                       exponent=5.0, **kwargs):
     """Public normalized Classic/Surface API. Coordinates/areas use SI units.
 
-    Classic uses density-Huber; Surface uses L2 and a 60-iteration floor,
-    capped by the requested iteration budget. The original boundary mask is kept.
+    Classic uses density-Huber and Surface uses L2. Both use the solver's
+    plateau criterion and preserve the original boundary mask.
     """
-    from .surface_regularization import DEFAULT_MIN_ITERATIONS
     if kwargs.get("method", "huber") != "huber":
         raise ValueError("normalized API uses Classic Huber / Surface L2; omit method")
     kwargs["method"] = "huber"
-    if surface_mask is not None:
-        kwargs.setdefault("i_min", min(DEFAULT_MIN_ITERATIONS, int(kwargs.get("max_iterations", 300))))
     info = configure_solver(
         solver, alpha, element_size_um, surface_mask, reference_element_size_um,
         exponent, surface_area_m2=surface_area_m2, surface_areas=surface_areas)
