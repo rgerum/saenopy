@@ -388,6 +388,16 @@ class VTK_Toolbar(QtWidgets.QWidget):
         self.traction_scale_max.setDisabled(self.traction_auto_scale.value())
         self.update_display()
 
+    def get_traction_scale_max(self):
+        if self.traction_auto_scale.value():
+            return None
+        try:
+            return self.traction_scale_max.value()
+        except ValueError:
+            # Re-entering the previous valid value must replace the fallback.
+            self.traction_scale_max.last_emited_value = None
+            return None
+
     def new_plotter(self, x, no_recursion=False):
         if self.plotter.theme == x:
             return

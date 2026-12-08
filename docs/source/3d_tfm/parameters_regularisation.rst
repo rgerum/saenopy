@@ -54,8 +54,9 @@ The colorbar identifies the active traction component. In the **Forces** tab
 and the deformation views, **Seg.**
 cycles through the segmented surface, FEM surface nodes and hidden.
 Older results with a saved node mask can show the nodes. When **Tractions**
-is active, **Seg.** switches between colored triangles, colored FEM nodes and
-the force arrows. Unassigned triangles appear translucent gray.
+is active, **Seg.** cycles through colored triangles with translucent gray
+unassigned triangles, colored FEM nodes, and colored triangles with the
+unassigned area hidden. Use **Forces/Tractions** to cycle back to the force arrows.
 The outward normal points from the cell into the gel.
 The area integral recovers the assigned cell-on-gel force in N.
 

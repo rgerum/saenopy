@@ -447,6 +447,17 @@ def test_traction_color_scale_follows_manual_limit_in_pa(gui_window, traction_se
     toolbar.traction_scale_max.line_edit.editingFinished.emit()
     assert viewer.plotter.scalar_bars[magnitude].GetLookupTable().GetRange() == pytest.approx((0., 8.))
 
+    toolbar.traction_scale_max.line_edit.setText("abc")
+    toolbar.traction_scale_max.line_edit.editingFinished.emit()
+    toolbar.use_surface.button.click()
+    assert viewer.plotter.scalar_bars[magnitude].GetLookupTable().GetRange() == pytest.approx((0., np.sqrt(13)))
+    toolbar.use_tractions.button.click()
+    normal = "Normal traction (Pa)"
+    assert viewer.plotter.scalar_bars[normal].GetLookupTable().GetRange() == pytest.approx((-3., 3.))
+    toolbar.traction_scale_max.line_edit.setText("8")
+    toolbar.traction_scale_max.line_edit.editingFinished.emit()
+    assert viewer.plotter.scalar_bars[normal].GetLookupTable().GetRange() == pytest.approx((-8., 8.))
+
 
 @pytest.mark.parametrize("log", [False, True])
 def test_force_color_limit_and_arrow_size_are_independent(gui_window, traction_series, log):

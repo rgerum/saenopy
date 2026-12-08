@@ -183,8 +183,7 @@ class TabForces(TabModule):
                 mesh_bounds = None
                 if show_tractions or segmentation_view != "off":
                     mesh_bounds = (mesh.nodes.min(axis=0) * 1e6, mesh.nodes.max(axis=0) * 1e6)
-                traction_max = (toolbar.traction_scale_max.value()
-                                if show_tractions and not toolbar.traction_auto_scale.value() else None)
+                traction_max = toolbar.get_traction_scale_max() if show_tractions else None
                 showVectorField(self.plotter, M.mesh, None, "forces",
                                 display_image=display_image,
                                 colormap2=self.vtk_toolbar.colormap_chooser2.value(),
