@@ -166,7 +166,7 @@ def test_small_fem_fit_matches_explicit_assembly_and_keeps_defaults(mode):
     for solver in (matrix_free, explicit):
         solver.solve_regularized(alpha=info["internal_alpha"], max_iterations=5,
                                   rel_conv_crit=0.0)
-        assert solver.regularisation_parameters["cg_maxiter_factor"] == 2
+        assert solver.regularisation_parameters["cg_maxiter_factor"] == 1
         assert solver.regularisation_parameters["step_size"] == .2
     np.testing.assert_allclose(matrix_free.mesh.displacements, explicit.mesh.displacements,
                                rtol=1e-7, atol=1e-15)

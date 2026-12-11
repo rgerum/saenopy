@@ -255,6 +255,13 @@ class Regularizer(PipelineModule):
             result._retry_parameter_defaults = dict(result.solve_parameters_tmp)
 
     def _retry_settings_changed(self, result):
+        # Recent results record the budget on each solver, even when the
+        # result's solve settings no longer contain the old option.
+        for solver in (result.solvers or ()):
+            if solver is not None and solver.regularisation_results is not None:
+                fitted = solver.regularisation_parameters or {}
+                if fitted.get("cg_maxiter_factor", _REGULARIZATION_CG_FACTOR) != _REGULARIZATION_CG_FACTOR:
+                    return True
         previous = getattr(result, "_fit_attempt_parameters", None) or {}
         for mapping in self.parameter_mappings:
             stored = previous.get(mapping.params_name, getattr(result, mapping.params_name, None)) or {}

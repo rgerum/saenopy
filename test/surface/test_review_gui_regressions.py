@@ -294,15 +294,16 @@ def test_completed_series_edits_recalculate_every_frame(gui_window, monkeypatch,
     assert not regularizer.input_button.isEnabled()
 
 
-@pytest.mark.parametrize("saved_factor", [2, 4])
+@pytest.mark.parametrize("saved_factor, legacy_setting", [(1, False), (2, False), (4, True)])
 @pytest.mark.parametrize("complete", [False, True])
 def test_legacy_cg_budget_requires_consistent_series_retry(
-        gui_window, monkeypatch, tmp_path, saved_factor, complete):
+        gui_window, monkeypatch, tmp_path, saved_factor, legacy_setting, complete):
     from saenopy import Result
     import saenopy.reconstruction as reconstruction
 
     result = series_result(2)
-    result.solve_parameters['cg_maxiter_factor'] = saved_factor
+    if legacy_setting:
+        result.solve_parameters['cg_maxiter_factor'] = saved_factor
     for solver in result.solvers[:2 if complete else 1]:
         solver.regularisation_results = np.ones((2, 3))
         solver.regularisation_parameters = dict(completed_parameters(), cg_maxiter_factor=saved_factor)
@@ -316,7 +317,7 @@ def test_legacy_cg_budget_requires_consistent_series_retry(
     regularizer = gui_window.sub_module_regularize
     regularizer.setResult(loaded)
 
-    changed = saved_factor != 2
+    changed = saved_factor != 1
     assert regularizer._retry_settings_changed(loaded) is changed
     assert loaded.solve_parameters == stored
     assert 'cg_maxiter_factor' not in loaded.solve_parameters_tmp
@@ -338,7 +339,7 @@ def test_legacy_cg_budget_requires_consistent_series_retry(
         fitted.append(index)
         solver = result.solvers[index]
         solver.regularisation_results = np.ones((2, 3))
-        solver.regularisation_parameters = dict(completed_parameters(), cg_maxiter_factor=2)
+        solver.regularisation_parameters = dict(completed_parameters(), cg_maxiter_factor=1)
         return solver
 
     monkeypatch.setattr(reconstruction, 'fit_result', fit)

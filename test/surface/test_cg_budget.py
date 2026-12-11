@@ -53,7 +53,7 @@ def test_stale_budget_metadata_cannot_override_fixed_budget_and_warning_once(mon
         solver._solve_regularization_cg()
         solver._solve_regularization_cg()
     assert len(messages) == 1
-    assert caps == [100, 100]
+    assert caps == [50, 50]
     assert len(solver._cg_diagnostics) == 2
 
 
@@ -158,14 +158,14 @@ def test_fixed_budget_discards_legacy_setting_and_preserves_precision(monkeypatc
     monkeypatch.setattr(module,'cg',fake)
     fresh=example_result(); fit_result(fresh)
     assert 'cg_maxiter_factor' not in fresh.solve_parameters
-    assert fresh.solvers[0].regularisation_parameters['cg_maxiter_factor'] == 2
+    assert fresh.solvers[0].regularisation_parameters['cg_maxiter_factor'] == 1
     saved=example_result(); saved.solve_parameters['cg_maxiter_factor']=4
     overrides=dict(cg_maxiter_factor=8, solver_precision=1e-16)
     fit_result(saved, parameters=overrides)
     assert 'cg_maxiter_factor' not in saved.solve_parameters
-    assert saved.solvers[0].regularisation_parameters['cg_maxiter_factor'] == 2
+    assert saved.solvers[0].regularisation_parameters['cg_maxiter_factor'] == 1
     assert overrides == dict(cg_maxiter_factor=8, solver_precision=1e-16)
-    assert caps == [100,100,100,100]
+    assert caps == [50,50,50,50]
     assert tolerances == [4e-18,4e-18,4e-16,4e-16]
 
 
@@ -185,7 +185,7 @@ def test_settings_and_diagnostics_roundtrip(tmp_path):
     result = example_result()
     fit_result(result, parameters=dict(solver_precision=1e-16))
     info = result.solvers[0].regularisation_parameters
-    assert info["cg_maxiter_factor"] == 2
+    assert info["cg_maxiter_factor"] == 1
     assert len(info["cg_iterations"]) == 2
     assert all(info["cg_converged"])
     json.dumps(info, allow_nan=False)
@@ -193,7 +193,7 @@ def test_settings_and_diagnostics_roundtrip(tmp_path):
     result.save(filename)
     loaded = Result.load(filename)
     assert 'cg_maxiter_factor' not in loaded.solve_parameters
-    assert loaded.solvers[0].regularisation_parameters['cg_maxiter_factor'] == 2
+    assert loaded.solvers[0].regularisation_parameters['cg_maxiter_factor'] == 1
     assert loaded.solvers[0].regularisation_parameters["cg_iterations"] == info["cg_iterations"]
     assert loaded.solvers[0].regularisation_parameters["cg_converged"] == info["cg_converged"]
     assert loaded.solvers[0].regularisation_parameters['convergence_window'] == 15
@@ -201,21 +201,22 @@ def test_settings_and_diagnostics_roundtrip(tmp_path):
     assert not loaded.solvers[0].regularisation_parameters['objective_plateau_reached']
 
 
-def test_legacy_budget_is_preserved_on_load_and_removed_on_refit(tmp_path):
+@pytest.mark.parametrize("old_factor", [2, 16])
+def test_legacy_budget_is_preserved_on_load_and_removed_on_refit(tmp_path, old_factor):
     result = example_result()
     fit_result(result)
-    result.solve_parameters['cg_maxiter_factor'] = 16
-    result.solvers[0].regularisation_parameters['cg_maxiter_factor'] = 16
+    result.solve_parameters['cg_maxiter_factor'] = old_factor
+    result.solvers[0].regularisation_parameters['cg_maxiter_factor'] = old_factor
     forces = result.solvers[0].mesh.forces.copy()
     filename = tmp_path / 'legacy_cg_budget.saenopy'
     result.save(filename)
     loaded = Result.load(filename)
-    assert loaded.solve_parameters['cg_maxiter_factor'] == 16
-    assert loaded.solvers[0].regularisation_parameters['cg_maxiter_factor'] == 16
+    assert loaded.solve_parameters['cg_maxiter_factor'] == old_factor
+    assert loaded.solvers[0].regularisation_parameters['cg_maxiter_factor'] == old_factor
     np.testing.assert_array_equal(loaded.solvers[0].mesh.forces, forces)
     fit_result(loaded)
     assert 'cg_maxiter_factor' not in loaded.solve_parameters
-    assert loaded.solvers[0].regularisation_parameters['cg_maxiter_factor'] == 2
+    assert loaded.solvers[0].regularisation_parameters['cg_maxiter_factor'] == 1
 
 
 def test_small_nonzero_force_has_no_implicit_absolute_tolerance(monkeypatch):

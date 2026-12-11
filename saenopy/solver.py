@@ -27,9 +27,9 @@ class _StiffnessOperator:
         return bsr3_matvec(self.K.data, self.K.indices, self.K.indptr, np.ascontiguousarray(x, dtype=np.float64))
 
 
-# Fixed inner CG budget: twice the original mesh-dependent iteration cap.
+# Fixed inner CG budget: the original mesh-dependent iteration cap.
 # The existing residual tolerance can stop CG earlier.
-_REGULARIZATION_CG_FACTOR = 2
+_REGULARIZATION_CG_FACTOR = 1
 
 class Field:
     def __init__(self, validators, default):
@@ -750,8 +750,8 @@ class Solver(Saveable):
         Fit the provided displacements. Displacements can be provided with
         :py:meth:`~.Solver.setTargetDisplacements`.
 
-        The inner CG iteration cap is fixed at twice the original mesh-dependent
-        limit. CG stops earlier if its residual tolerance is reached.
+        The inner CG iteration cap uses the original mesh-dependent limit.
+        CG stops earlier if its residual tolerance is reached.
 
         Parameters
         ----------
@@ -913,7 +913,7 @@ class Solver(Saveable):
         Solve the displacements from the current stiffness tensor using conjugate gradient.
         """
 
-        # Solve A*du=b, A=I+K*D*K, with twice the original inner iteration cap.
+        # Solve A*du=b, A=I+K*D*K, with the original mesh-dependent iteration cap.
         base_limit = 25 * int(pow(self.mesh.number_nodes, 0.33333) + 0.5)
         uu, info = cg(self.A, self.b.flatten(), maxiter=base_limit * _REGULARIZATION_CG_FACTOR,
                       tol=self.mesh.number_nodes * solver_precision, return_info=True,
